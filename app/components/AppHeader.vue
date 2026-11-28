@@ -4,7 +4,7 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 const route = useRoute()
 
 const isHome = useIsHome()
-const { query, submit } = useAddressSearch()
+const { query, submit, isSubmitting } = useAddressSearch()
 
 const headerUi = computed(() =>
 	isHome.value ? undefined : { center: 'flex min-w-0 flex-1 items-center justify-center' },
@@ -44,6 +44,7 @@ const items = computed<NavigationMenuItem[]>(() => [
 			class="w-full"
 			aria-label="Token or wallet address"
 			autocomplete="off"
+			:loading="isSubmitting"
 			:ui="{ base: 'font-mono rounded-lg text-sm py-3', leadingIcon: 'size-4', leading: 'ps-4' }"
 			@keydown.enter="submit()"
 		/>

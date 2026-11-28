@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const { query, submit } = useAddressSearch()
+const { query, submit, isSubmitting } = useAddressSearch()
 
 // Реальные токены Solana: по клику открывается страница с живыми данными
 const examples = [
@@ -28,14 +28,17 @@ const examples = [
 					variant="none"
 					size="xl"
 					icon="i-lucide-search"
-					placeholder="Token address"
-					aria-label="Token address"
+					placeholder="Token or wallet address"
+					aria-label="Token or wallet address"
+					:loading="isSubmitting"
 					autocomplete="off"
 					class="flex-1"
 					:ui="{ base: 'font-mono ps-14' }"
 					@keydown.enter="submit()"
 				/>
-				<UButton size="xl" class="rounded-xl px-6" @click="submit()">Analyze</UButton>
+				<UButton size="xl" class="rounded-xl px-6" :loading="isSubmitting" @click="submit()">
+					Analyze
+				</UButton>
 			</div>
 
 			<div class="flex flex-wrap items-center justify-center gap-2">
@@ -47,6 +50,7 @@ const examples = [
 					variant="outline"
 					size="lg"
 					class="rounded-full font-mono"
+					:disabled="isSubmitting"
 					@click="submit(example.address)"
 				>
 					{{ example.symbol }}

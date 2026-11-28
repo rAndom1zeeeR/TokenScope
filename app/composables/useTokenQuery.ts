@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 /**
  * Результат запроса токена. «Не найден» и «это не mint» — ожидаемые исходы, поэтому они
@@ -39,6 +39,43 @@ const getErrorCode = (error: unknown): string | undefined => {
 		: undefined
 }
 
+const tokenQueryRetry = (failureCount: number, error: unknown) =>
+	failureCount < 2 && getErrorStatusCode(error) !== 429
+
+const fetchTokenLookup = async (
+	address: string,
+	requestFetch: ReturnType<typeof useRequestFetch>,
+	headers: Record<string, string>,
+): Promise<TokenLookup> => {
+	try {
+		const token = await requestFetch<TokenResponse>(`/api/tokens/${address}`, { headers })
+		return { status: 'ok', token }
+	} catch (error) {
+		const code = getErrorStatusCode(error)
+		if (code === 404) return { status: 'not-found' }
+		if (code === 400 && getErrorCode(error) === TOKEN_ERROR.notAMint) {
+			return { status: 'not-mint' }
+		}
+		throw error
+	}
+}
+
+/** Тот же запрос и ключ кэша, что у карточки токена. Поиск им решает, куда переходить. */
+export const useTokenLookup = () => {
+	const requestFetch = useRequestFetch()
+	const clientIpHeaders = useClientIpHeaders()
+	const queryClient = useQueryClient()
+
+	const lookup = (address: string) =>
+		queryClient.fetchQuery({
+			queryKey: ['token', address],
+			queryFn: () => fetchTokenLookup(address, requestFetch, clientIpHeaders),
+			retry: tokenQueryRetry,
+		})
+
+	return { lookup }
+}
+
 export const useTokenQuery = (address: MaybeRefOrGetter<string>) => {
 	// На сервере пробрасывает заголовки клиента (в т.ч. X-Forwarded-For для лимита запросов)
 	const requestFetch = useRequestFetch()
@@ -47,22 +84,7 @@ export const useTokenQuery = (address: MaybeRefOrGetter<string>) => {
 
 	return useQuery({
 		queryKey: ['token', addr],
-		queryFn: async (): Promise<TokenLookup> => {
-			try {
-				const token = await requestFetch<TokenResponse>(`/api/tokens/${addr.value}`, {
-					headers: clientIpHeaders,
-				})
-				return { status: 'ok', token }
-			} catch (error) {
-				const code = getErrorStatusCode(error)
-				if (code === 404) return { status: 'not-found' }
-				if (code === 400 && getErrorCode(error) === TOKEN_ERROR.notAMint) {
-					return { status: 'not-mint' }
-				}
-				throw error
-			}
-		},
-		// 429 повторять бессмысленно, остальные сбои — максимум два раза
-		retry: (failureCount, error) => failureCount < 2 && getErrorStatusCode(error) !== 429,
+		queryFn: () => fetchTokenLookup(addr.value, requestFetch, clientIpHeaders),
+		retry: tokenQueryRetry,
 	})
 }
