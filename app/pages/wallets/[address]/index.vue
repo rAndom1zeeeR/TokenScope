@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { WalletPosition, WalletSummary } from '#shared/types/ledger'
+import type { PnlPoint } from '#shared/types/chart'
 
 const PAGE_SIZE = 25
 
@@ -13,6 +14,14 @@ const {
 	isError: isSummaryError,
 	refetch: refetchSummary,
 } = useApiQuery<WalletSummary>('wallet-summary', () => `/api/wallets/${address.value}`)
+
+const {
+	data: pnlPoints,
+	error: pnlError,
+	isPending: isPnlPending,
+	isError: isPnlError,
+	refetch: refetchPnl,
+} = useApiQuery<PnlPoint[]>('wallet-pnl', () => `/api/wallets/${address.value}/pnl`)
 
 const { page, setPage } = useRoutePage()
 
@@ -46,6 +55,26 @@ const isPositionsEmpty = computed(
 		>
 			<WalletsStats v-if="summary" :summary="summary" />
 		</DataState>
+
+		<section class="flex flex-col gap-3">
+			<h2 class="font-semibold">PnL over time</h2>
+			<DataState
+				:is-pending="isPnlPending"
+				:is-error="isPnlError"
+				:is-empty="!pnlPoints?.length"
+				:error-message="describeApiError(pnlError)"
+				empty-title="No PnL history yet"
+				empty-description="The chart appears after the indexer records this wallet's trades."
+				@retry="refetchPnl()"
+			>
+				<ClientOnly>
+					<WalletsPnlChart :points="pnlPoints ?? []" />
+					<template #fallback>
+						<USkeleton class="h-72 rounded-xl" />
+					</template>
+				</ClientOnly>
+			</DataState>
+		</section>
 
 		<section class="flex flex-col gap-3">
 			<h2 class="font-semibold">Positions</h2>
