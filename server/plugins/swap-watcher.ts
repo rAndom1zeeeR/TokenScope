@@ -1,5 +1,5 @@
 import { closeAllStreams } from '../utils/live/hub'
-import { startSwapListener } from '../utils/live/swap-listener'
+import { startSwapWatcher } from '../utils/live/swap-watcher'
 
 export default defineNitroPlugin(() => {
 	// Nitro ждёт открытых соединений до таймаута, а SSE сам не кончается. Закрываем потоки
@@ -7,8 +7,8 @@ export default defineNitroPlugin(() => {
 	process.on('SIGTERM', closeAllStreams)
 	process.on('SIGINT', closeAllStreams)
 
-	const { databaseUrl } = useRuntimeConfig()
-	if (!databaseUrl) return
+	const { databaseUrl, role } = useRuntimeConfig()
+	if (!databaseUrl || role !== 'web') return
 
-	startSwapListener(databaseUrl)
+	startSwapWatcher()
 })
