@@ -55,6 +55,8 @@ const {
 			</DataState>
 		</section>
 
+		<TokensLiveTrades :address="address" :decimals="decimals" />
+
 		<DataState
 			:is-pending="isPending"
 			:is-error="isError"

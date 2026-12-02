@@ -21,7 +21,8 @@ export default defineConfig({
 			NUXT_ROLE: 'web',
 			// Закрытый порт: если что-то пойдёт в сеть на сервере, запрос упадёт сразу, а не уйдёт в mainnet
 			NUXT_SOLANA_RPC_URL: 'http://127.0.0.1:9',
-			NUXT_DATABASE_URL: '',
+			// Для live-сценария нужна база; без неё такой тест пропускается
+			NUXT_DATABASE_URL: process.env.E2E_DATABASE_URL ?? '',
 		},
 	},
 })

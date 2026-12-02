@@ -18,7 +18,7 @@ export const useDb = (event?: H3Event): Db => {
 	}
 
 	if (!cached || cached.url !== url) {
-		const pool = new pg.Pool({ connectionString: url, max: 10 })
+		const pool = new pg.Pool({ connectionString: url, max: 10, connectionTimeoutMillis: 5_000 })
 		cached = { url, db: drizzle(pool, { schema }) }
 	}
 	return cached.db
