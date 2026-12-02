@@ -18,7 +18,19 @@ export default defineNuxtConfig({
 		port: 3013,
 	},
 	runtimeConfig: {
+		// Роль процесса: `web` отдаёт страницы и API, `worker` ещё и индексирует. Берётся из NUXT_ROLE.
+		role: 'web',
 		solanaRpcUrl: 'https://api.mainnet.solana.com',
+		// RPC индексатора отдельный: у публичного узла свои лимиты, и карточка от них не должна страдать.
+		indexerRpcUrl: '',
+		// Минты через запятую, которые индексирует worker
+		indexerTokens: '',
+		databaseUrl: '',
 		jupiterApiKey: '',
+	},
+	nitro: {
+		experimental: {
+			tasks: true,
+		},
 	},
 })
