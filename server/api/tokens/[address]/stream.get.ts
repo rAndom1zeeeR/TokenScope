@@ -36,7 +36,7 @@ export default defineEventHandler(async (event) => {
 				}
 			})
 			.catch((error: unknown) => {
-				console.error('token stream sync failed', token, error)
+				console.error('token stream sync failed', token, describeError(error))
 			})
 	}
 

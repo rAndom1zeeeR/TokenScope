@@ -37,7 +37,7 @@ export const startSwapListener = (databaseUrl: string): void => {
 			if (message.channel === SWAPS_CHANNEL && message.payload) publishToken(message.payload)
 		})
 		client.on('error', (error) => {
-			console.error('swap listener lost connection', error.message)
+			console.error('swap listener lost connection', describeError(error))
 			handleLost()
 		})
 		client.on('end', handleLost)
@@ -48,7 +48,7 @@ export const startSwapListener = (databaseUrl: string): void => {
 			attempt = 0
 			status = 'listening'
 		} catch (error) {
-			console.error('swap listener failed to connect', error)
+			console.error('swap listener failed to connect', describeError(error))
 			handleLost()
 		}
 	}

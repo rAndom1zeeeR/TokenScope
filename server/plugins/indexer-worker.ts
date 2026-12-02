@@ -15,7 +15,7 @@ export default defineNitroPlugin(async () => {
 		try {
 			await runTask('indexer:sync')
 		} catch (error) {
-			console.error('indexer tick failed', error)
+			console.error('indexer tick failed', describeError(error))
 		} finally {
 			isRunning = false
 		}

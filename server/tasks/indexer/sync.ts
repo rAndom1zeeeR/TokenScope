@@ -20,7 +20,7 @@ export default defineTask({
 				}
 				results.push(result)
 			} catch (error) {
-				console.error(`indexer:sync ${mint} failed`, error)
+				console.error(`indexer:sync ${mint} failed`, describeError(error))
 				results.push({ token: mint, error: error instanceof Error ? error.message : String(error) })
 			}
 		}
