@@ -34,7 +34,9 @@ const {
 <template>
 	<div class="flex flex-col gap-8">
 		<section class="flex flex-col gap-3">
-			<h2 class="font-semibold">Price</h2>
+			<h2 class="font-semibold">
+				Price <span class="text-xs font-normal text-muted">lamports per token</span>
+			</h2>
 			<DataState
 				:is-pending="isCandlesPending"
 				:is-error="isCandlesError"
