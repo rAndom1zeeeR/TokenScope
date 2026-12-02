@@ -23,6 +23,11 @@ services:
       NUXT_DATABASE_URL: postgres://tokenscope:tokenscope@postgres:5432/tokenscope
     ports:
       - '3000:3000'
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/api/health']
+      interval: 10s
+      timeout: 3s
+      retries: 5
     depends_on:
       postgres:
         condition: service_healthy

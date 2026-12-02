@@ -1,0 +1,10 @@
+node_modules
+.output
+.nuxt
+.data
+.git
+.env
+test-results
+playwright-report
+coverage
+*.log
