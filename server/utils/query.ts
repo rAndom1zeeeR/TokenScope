@@ -58,3 +58,16 @@ export const readAddressParam = (event: H3Event): string => {
 	}
 	return address
 }
+
+/** Значение из белого списка по имени параметра, иначе 400. */
+export const readChoice = <T extends string>(
+	event: H3Event,
+	name: string,
+	allowed: readonly T[],
+	fallback: T,
+): T => {
+	const raw = getQuery(event)[name]
+	if (raw === undefined || raw === '') return fallback
+	if (!allowed.includes(String(raw) as T)) throw invalidQuery(`Invalid ${name}`)
+	return String(raw) as T
+}

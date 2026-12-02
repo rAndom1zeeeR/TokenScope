@@ -1,4 +1,4 @@
-import { address as toAddress } from '@solana/kit'
+import { address as toAddress, type Address } from '@solana/kit'
 import { eq } from 'drizzle-orm'
 import { useDb } from '../../db/client'
 import {
@@ -19,6 +19,9 @@ import type { IndexerTarget, SwapEvent, TransferEvent } from './types'
 
 /** Сколько транзакций за один прогон. Публичный RPC режет частоту, поэтому прогон маленький. */
 const MAX_TRANSACTIONS_PER_RUN = 200
+
+/** Курсор переводов живёт отдельно от курсора кривой: переводы ходят по подписям самого минта. */
+const transferCursorKey = (mint: string) => `${mint}#transfers`
 
 export interface TokenSyncResult {
 	token: string
@@ -68,41 +71,33 @@ export const syncToken = async (mint: string): Promise<TokenSyncResult> => {
 	const last = batch.at(-1)
 
 	if (!cursor) await rememberMintedAt(mint)
-	if (!last) {
-		return { token: mint, scanned: 0, swaps: 0, transfers: 0, wallets: [] }
-	}
 
 	const swaps: SwapEvent[] = []
-	const transfers: TransferEvent[] = []
-	for (const entry of batch) {
-		if (entry.failed) continue
-		const indexed = await fetchIndexedTransaction(rpc, entry.signature)
-		const swap = parseSwap(indexed, target)
-		if (swap) swaps.push(swap)
-		transfers.push(...parseTransfers(indexed, target))
+	if (last) {
+		for (const entry of batch) {
+			if (entry.failed) continue
+			const indexed = await fetchIndexedTransaction(rpc, entry.signature)
+			const swap = parseSwap(indexed, target)
+			if (swap) swaps.push(swap)
+		}
+		await db.transaction(async (tx) => {
+			if (swaps.length > 0) {
+				await tx
+					.insert(swapsTable)
+					.values(swaps.map((swap) => toSwapRow(mint, swap)))
+					.onConflictDoNothing()
+			}
+			await tx
+				.insert(indexerCursor)
+				.values(toCursorRow(mint, last))
+				.onConflictDoUpdate({
+					target: indexerCursor.token,
+					set: { lastSignature: last.signature, lastSlot: last.slot, updatedAt: new Date() },
+				})
+		})
 	}
 
-	await db.transaction(async (tx) => {
-		if (swaps.length > 0) {
-			await tx
-				.insert(swapsTable)
-				.values(swaps.map((swap) => toSwapRow(mint, swap)))
-				.onConflictDoNothing()
-		}
-		if (transfers.length > 0) {
-			await tx
-				.insert(transfersTable)
-				.values(transfers.map((transfer) => toTransferRow(mint, transfer)))
-				.onConflictDoNothing()
-		}
-		await tx
-			.insert(indexerCursor)
-			.values(toCursorRow(mint, last))
-			.onConflictDoUpdate({
-				target: indexerCursor.token,
-				set: { lastSignature: last.signature, lastSlot: last.slot, updatedAt: new Date() },
-			})
-	})
+	const transfers = await syncMintTransfers(mint, curve)
 
 	return {
 		token: mint,
@@ -111,9 +106,51 @@ export const syncToken = async (mint: string): Promise<TokenSyncResult> => {
 		transfers: transfers.length,
 		wallets: uniqueWallets([
 			...swaps.map((swap) => swap.wallet),
-			...transfers.flatMap((t) => [t.fromWallet, t.toWallet]),
+			...transfers.flatMap((transfer) => [transfer.fromWallet, transfer.toWallet]),
 		]),
 	}
+}
+
+/**
+ * Переводы между кошельками: подписи самого минта, без кривой. Транзакции с движением по кривой
+ * `parseTransfers` отбрасывает сам, поэтому свопы не попадают в переводы дважды.
+ */
+const syncMintTransfers = async (mint: string, curve: Address): Promise<TransferEvent[]> => {
+	const db = useDb()
+	const rpc = useIndexerRpc()
+	const cursorKey = transferCursorKey(mint)
+
+	const [cursor] = await db.select().from(indexerCursor).where(eq(indexerCursor.token, cursorKey))
+	const signatures = await fetchSignatures(rpc, toAddress(mint), cursor?.lastSignature ?? null)
+	const batch = signatures.reverse().slice(0, MAX_TRANSACTIONS_PER_RUN)
+	const last = batch.at(-1)
+	if (!last) return []
+
+	const target: IndexerTarget = { mint, curve }
+	const transfers: TransferEvent[] = []
+	for (const entry of batch) {
+		if (entry.failed) continue
+		const indexed = await fetchIndexedTransaction(rpc, entry.signature)
+		transfers.push(...parseTransfers(indexed, target))
+	}
+
+	await db.transaction(async (tx) => {
+		if (transfers.length > 0) {
+			await tx
+				.insert(transfersTable)
+				.values(transfers.map((transfer) => toTransferRow(mint, transfer)))
+				.onConflictDoNothing()
+		}
+		await tx
+			.insert(indexerCursor)
+			.values(toCursorRow(cursorKey, last))
+			.onConflictDoUpdate({
+				target: indexerCursor.token,
+				set: { lastSignature: last.signature, lastSlot: last.slot, updatedAt: new Date() },
+			})
+	})
+
+	return transfers
 }
 
 const toCursorRow = (token: string, entry: SignatureEntry) => ({

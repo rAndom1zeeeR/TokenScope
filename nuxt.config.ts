@@ -25,6 +25,8 @@ export default defineNuxtConfig({
 		indexerRpcUrl: '',
 		// Минты через запятую, которые индексирует worker
 		indexerTokens: '',
+		// Адреса пулов и бирж через запятую: их нет в графе связей
+		graphExcludedWallets: '',
 		databaseUrl: '',
 		jupiterApiKey: '',
 	},
