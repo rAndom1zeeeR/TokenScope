@@ -92,17 +92,20 @@ const tabs = computed(() => [
 	<div v-else-if="token" class="flex flex-col gap-6">
 		<TokensHeader :token="token" />
 
-		<div class="grid gap-4 lg:grid-cols-2">
-			<TokensFacts :token="token" />
-			<TokensFlags :flags="token.flags" />
-			<TokensLinks :token="token" class="lg:col-span-2" />
-			<TokensMarket :market="token.market" />
-			<TokensCurve v-if="token.curve" :curve="token.curve" />
-		</div>
-
 		<div class="flex flex-col gap-4">
 			<RouteTabs :tabs />
 			<NuxtPage />
 		</div>
+
+		<section class="flex flex-col gap-3">
+			<h2 class="font-semibold">Info</h2>
+			<div class="grid gap-4 lg:grid-cols-2">
+				<TokensFacts :token="token" />
+				<TokensFlags :flags="token.flags" />
+				<TokensLinks :token="token" class="lg:col-span-2" />
+				<TokensMarket :market="token.market" />
+				<TokensCurve v-if="token.curve" :curve="token.curve" />
+			</div>
+		</section>
 	</div>
 </template>

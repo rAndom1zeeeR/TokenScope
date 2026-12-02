@@ -14,7 +14,7 @@ useSeoMeta({
 })
 
 const tabs = computed(() => [
-	{ label: 'Overview', icon: 'i-lucide-layout-dashboard', to: basePath.value },
+	{ label: 'Tokens', icon: 'i-lucide-coins', to: basePath.value },
 	{ label: 'Trades', icon: 'i-lucide-arrow-left-right', to: `${basePath.value}/trades` },
 	{ label: 'Transfers', icon: 'i-lucide-send', to: `${basePath.value}/transfers` },
 ])

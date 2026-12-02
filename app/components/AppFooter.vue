@@ -1,5 +1,5 @@
 <template>
-	<UFooter>
+	<UFooter class="mt-12">
 		<template #left>
 			<p class="text-sm text-muted">TokenScope · open-source token and trader analytics</p>
 		</template>

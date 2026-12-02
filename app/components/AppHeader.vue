@@ -10,6 +10,8 @@ const headerUi = computed(() =>
 	isHome.value ? undefined : { center: 'flex min-w-0 flex-1 items-center justify-center' },
 )
 
+const REPO_URL = 'https://github.com/rAndom1zeeeR/TokenScope'
+
 const items = computed<NavigationMenuItem[]>(() => [
 	{
 		label: 'Tokens',
@@ -22,6 +24,11 @@ const items = computed<NavigationMenuItem[]>(() => [
 		icon: 'i-lucide-wallet',
 		to: '/wallets',
 		active: route.path.startsWith('/wallets'),
+	},
+	{
+		label: 'Docs',
+		to: `${REPO_URL}#readme`,
+		target: '_blank',
 	},
 ])
 </script>
@@ -51,10 +58,27 @@ const items = computed<NavigationMenuItem[]>(() => [
 
 		<template #right>
 			<UNavigationMenu :items="items" class="hidden lg:flex" />
+			<UButton
+				:to="REPO_URL"
+				target="_blank"
+				label="GitHub"
+				color="neutral"
+				variant="outline"
+				size="lg"
+				class="hidden lg:inline-flex"
+			/>
 		</template>
 
 		<template #body>
 			<UNavigationMenu :items="items" orientation="vertical" class="-mx-2.5" />
+			<UButton
+				:to="REPO_URL"
+				target="_blank"
+				label="GitHub"
+				color="neutral"
+				variant="outline"
+				block
+			/>
 		</template>
 	</UHeader>
 </template>
