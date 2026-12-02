@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { useDb } from '../db/client'
 import { countStreams } from '../utils/live/hub'
-import { getSwapListenerStatus } from '../utils/live/swap-listener'
+import { getSwapWatcherStatus } from '../utils/live/swap-watcher'
 
 type DatabaseStatus = 'ok' | 'unconfigured' | 'down'
 
@@ -11,7 +11,7 @@ export default defineEventHandler(async (event) => {
 	let database: DatabaseStatus = 'unconfigured'
 	if (databaseUrl) {
 		try {
-			await useDb(event).execute(sql`select 1`)
+			await useDb(event).run(sql`select 1`)
 			database = 'ok'
 		} catch {
 			database = 'down'
@@ -24,7 +24,7 @@ export default defineEventHandler(async (event) => {
 		status: isHealthy ? 'ok' : 'degraded',
 		role,
 		database,
-		listener: getSwapListenerStatus(),
+		listener: getSwapWatcherStatus(),
 		streams: countStreams(),
 	}
 })
