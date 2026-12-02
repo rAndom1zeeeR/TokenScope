@@ -1,8 +1,8 @@
-import { migrate } from 'drizzle-orm/node-postgres/migrator'
+import { migrate } from 'drizzle-orm/libsql/migrator'
 import { resolve } from 'node:path'
 import { useDb } from './client'
 
-const DEFAULT_MIGRATIONS_DIR = resolve(process.cwd(), 'server/db/migrations')
+const DEFAULT_MIGRATIONS_DIR = resolve(process.cwd(), 'server/db/migrations/sqlite')
 
 /** Применяет миграции из git. Повторный запуск на готовой базе ничего не меняет. */
 export const runMigrations = async () => {

@@ -1,13 +1,11 @@
-/** Канал `LISTEN/NOTIFY`, в который worker шлёт адрес токена после записи новых свопов. */
-export const SWAPS_CHANNEL = 'new_swaps'
-
 type TokenListener = () => void
 
 const listenersByToken = new Map<string, Set<TokenListener>>()
 const openStreams = new Set<() => void>()
 
 /**
- * Подписка на токен в памяти процесса. Один LISTEN на процесс раздаёт уведомления всем открытым потокам.
+ * Подписка на токен в памяти процесса. Один источник изменений на процесс (опрос SQLite или LISTEN Postgres)
+ * раздаёт уведомления всем открытым потокам.
  * Возвращает функцию отписки; повторный вызов безопасен.
  */
 export const subscribeToToken = (token: string, listener: TokenListener): (() => void) => {

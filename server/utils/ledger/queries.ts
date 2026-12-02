@@ -1,7 +1,8 @@
-import { asc, count, desc, eq, or, sql, sum } from 'drizzle-orm'
+import { asc, count, desc, eq, or, sql } from 'drizzle-orm'
 import { useDb } from '../../db/client'
 import { getTokenDecimals } from '../token'
 import { swaps, traderPositions, transfers, watchedTokens } from '../../db/schema'
+import { numericSortKey } from '../../db/sort'
 import type { PageQuery } from '../query'
 import type {
 	HomeToken,
@@ -38,11 +39,11 @@ const pageOf = <T>(items: T[], total: number, { page, limit }: PageQuery): Page<
 const traderSortExpression = (sort: TraderSort) => {
 	switch (sort) {
 		case 'volume':
-			return traderPositions.volumeLamports
+			return numericSortKey(traderPositions.volumeLamports)
 		case 'pnl':
-			return sql`(${traderPositions.realizedLamports} + ${traderPositions.unrealizedLamports})`
+			return sql`(${numericSortKey(traderPositions.realizedLamports)} + ${numericSortKey(traderPositions.unrealizedLamports)})`
 		case 'balance':
-			return traderPositions.balanceToken
+			return numericSortKey(traderPositions.balanceToken)
 		case 'trades':
 			return traderPositions.tradeCount
 	}
@@ -117,25 +118,28 @@ export const listTokenTransfers = async (
 	)
 }
 
+/** Суммы считаем в bigint: SQL `sum` по text-колонкам в SQLite уходит во float и теряет точность. */
 export const getWalletSummary = async (wallet: string): Promise<WalletSummary> => {
-	const [row] = await useDb()
+	const rows = await useDb()
 		.select({
-			tokenCount: count(),
-			tradeCount: sum(traderPositions.tradeCount),
-			volume: sum(traderPositions.volumeLamports),
-			realized: sum(traderPositions.realizedLamports),
-			unrealized: sum(traderPositions.unrealizedLamports),
+			volume: traderPositions.volumeLamports,
+			realized: traderPositions.realizedLamports,
+			unrealized: traderPositions.unrealizedLamports,
+			tradeCount: traderPositions.tradeCount,
 		})
 		.from(traderPositions)
 		.where(eq(traderPositions.wallet, wallet))
 
+	const totalOf = (values: string[]) =>
+		values.reduce((total, value) => total + BigInt(value), 0n).toString()
+
 	return {
 		wallet,
-		tokenCount: row?.tokenCount ?? 0,
-		tradeCount: Number(row?.tradeCount ?? 0),
-		volumeLamports: row?.volume ?? '0',
-		realizedLamports: row?.realized ?? '0',
-		unrealizedLamports: row?.unrealized ?? '0',
+		tokenCount: rows.length,
+		tradeCount: rows.reduce((total, row) => total + row.tradeCount, 0),
+		volumeLamports: totalOf(rows.map((row) => row.volume)),
+		realizedLamports: totalOf(rows.map((row) => row.realized)),
+		unrealizedLamports: totalOf(rows.map((row) => row.unrealized)),
 	}
 }
 
@@ -148,7 +152,7 @@ export const listWalletPositions = async (
 		.select()
 		.from(traderPositions)
 		.where(eq(traderPositions.wallet, wallet))
-		.orderBy(desc(traderPositions.volumeLamports), asc(traderPositions.token))
+		.orderBy(desc(numericSortKey(traderPositions.volumeLamports)), asc(traderPositions.token))
 		.limit(page.limit)
 		.offset(page.offset)
 	const total = firstCount(

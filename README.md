@@ -26,64 +26,88 @@ Solana в первую очередь, EVM позже. Проект на Nuxt 4 
 
 ```
 Solana RPC → обработчики API (server/api) → кэш Nitro (в памяти) → страница (Nuxt SSR + TanStack Query)
-worker (NUXT_ROLE=worker) → Postgres → API (история, PnL, графы)
-                              └─ NOTIFY new_swaps ─→ web: один LISTEN на процесс → SSE /api/tokens/:address/stream → браузер
+worker (NUXT_ROLE=worker) → файл SQLite (data/tokenscope.db) → API (история, PnL, графы)
+                              └─ web опрашивает rowid раз в 500 мс → SSE /api/tokens/:address/stream → браузер
 ```
 
 - Карточка токена работает без базы: данные читаются с цепи и кэшируются в памяти процесса.
 - Worker по таймеру читает подписи транзакций минтов из `NUXT_INDEXER_TOKENS`, разбирает свопы кривой
-  pump.fun и переводы, пишет в Postgres (`ON CONFLICT DO NOTHING`) и после коммита шлёт `NOTIFY` с адресом токена.
-  Сам адрес, без сделки: строку читает web по курсору.
-- Web держит одно соединение `LISTEN` на процесс и раздаёт уведомления открытым потокам этого токена.
-  Поток отдаёт только свопы, появившиеся после подключения, без дублей.
+  pump.fun и переводы, пишет в SQLite (`ON CONFLICT DO NOTHING`) и двигает курсор в той же транзакции.
+- Web раз в 500 мс смотрит `max(rowid)` в `swaps`, находит токены с новыми строками и рассылает сигнал
+  открытым потокам. Поток читает свопы по курсору и отдаёт только то, что появилось после подключения, без дублей.
+- Postgres подготовлен, но не подключён: см. раздел «Postgres (фундамент)».
 
 ## Запуск
 
 Нужны Node.js 22 (через nvm или любой другой менеджер) и [pnpm](https://pnpm.io) 10.
 
-Полный стек в Docker (Postgres, web, worker):
+Локально (база — файл SQLite, отдельный сервер не нужен):
 
 ```bash
-cp .env.example .env   # при необходимости: RPC, ключ Jupiter
+pnpm install
+cp .env.example .env   # при необходимости: RPC, минты для индексатора, ключ Jupiter
+pnpm db:migrate        # создаёт data/tokenscope.db и накатывает миграции
+pnpm dev               # http://localhost:3013
+```
+
+Воркер накатывает миграции сам при старте, так что `db:migrate` нужен только для веба, который поднят раньше.
+
+Docker (web и worker делят один файл через volume `tokenscope-data`):
+
+```bash
 docker compose up --build
 # http://localhost:3000, проверка: curl http://localhost:3000/api/health
 ```
 
-Локально без Docker (нужна база, например `docker compose up -d postgres`):
-
-```bash
-pnpm install
-cp .env.example .env
-pnpm dev               # http://localhost:3013, в этом режиме карточка токена работает без базы
-```
-
 ### Переменные окружения
 
-| Переменная                    | Назначение                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------------ |
-| `NUXT_ROLE`                   | `web` (страницы и API) или `worker` (индексатор). В compose задаётся сервисами |
-| `NUXT_DATABASE_URL`           | Postgres. Без неё история, PnL, графы и live trades недоступны                 |
-| `NUXT_SOLANA_RPC_URL`         | RPC для карточки токена. Публичный `api.mainnet.solana.com` ограничен          |
-| `NUXT_INDEXER_RPC_URL`        | RPC индексатора. Пусто — берётся `NUXT_SOLANA_RPC_URL`                         |
-| `NUXT_INDEXER_TOKENS`         | Минты через запятую, которые индексирует worker                                |
-| `NUXT_GRAPH_EXCLUDED_WALLETS` | Адреса пулов и бирж через запятую, исключаются из графа связей                 |
-| `NUXT_JUPITER_API_KEY`        | Ключ Jupiter Price API (необязателен)                                          |
+| Переменная                    | Назначение                                                                                                  |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `NUXT_ROLE`                   | `web` (страницы и API) или `worker` (индексатор). В compose задаётся сервисами                              |
+| `NUXT_DATABASE_URL`           | Файл SQLite, по умолчанию `file:./data/tokenscope.db`. Пусто — история, PnL, графы и live trades недоступны |
+| `NUXT_SOLANA_RPC_URL`         | RPC для карточки токена. Публичный `api.mainnet.solana.com` ограничен                                       |
+| `NUXT_INDEXER_RPC_URL`        | RPC индексатора. Пусто — берётся `NUXT_SOLANA_RPC_URL`                                                      |
+| `NUXT_INDEXER_TOKENS`         | Минты через запятую, которые индексирует worker                                                             |
+| `NUXT_GRAPH_EXCLUDED_WALLETS` | Адреса пулов и бирж через запятую, исключаются из графа связей                                              |
+| `NUXT_JUPITER_API_KEY`        | Ключ Jupiter Price API (необязателен)                                                                       |
 
 ## Команды
 
-| Команда          | Что делает                                                            |
-| ---------------- | --------------------------------------------------------------------- |
-| `pnpm dev`       | сервер разработки                                                     |
-| `pnpm build`     | production-сборка в `.output`                                         |
-| `pnpm test`      | юнит и компонентные тесты (Vitest)                                    |
-| `pnpm test:e2e`  | сценарии Playwright на собранной версии, нужен Chrome (`CHROME_PATH`) |
-| `pnpm typecheck` | проверка типов (`nuxi typecheck`)                                     |
-| `pnpm lint`      | ESLint, `lint:fix` чинит                                              |
-| `pnpm fmt:check` | проверка форматирования oxfmt                                         |
+| Команда                     | Что делает                                                            |
+| --------------------------- | --------------------------------------------------------------------- |
+| `pnpm dev`                  | сервер разработки                                                     |
+| `pnpm build`                | production-сборка в `.output`                                         |
+| `pnpm test`                 | юнит и компонентные тесты (Vitest)                                    |
+| `pnpm test:e2e`             | сценарии Playwright на собранной версии, нужен Chrome (`CHROME_PATH`) |
+| `pnpm typecheck`            | проверка типов (`nuxi typecheck`)                                     |
+| `pnpm lint`                 | ESLint, `lint:fix` чинит                                              |
+| `pnpm fmt:check`            | проверка форматирования oxfmt                                         |
+| `pnpm db:migrate`           | накатывает миграции SQLite из `server/db/migrations/sqlite`           |
+| `pnpm db:generate`          | генерирует миграцию SQLite из `server/db/schema.ts`                   |
+| `pnpm db:generate:postgres` | сверяет схему Postgres с миграциями в `server/db/postgres/`           |
 
-Сценарий live trades на реальной базе запускается с `E2E_DATABASE_URL=postgres://…` (вставляет тестовые
-свопы и удаляет их после прогона). Без этой переменной он пропускается. CI (`.github/workflows/ci.yml`)
-гоняет fmt, lint, typecheck, unit-тесты, сборку и сценарии Playwright на моках.
+Playwright пишет e2e-базу в `data/e2e.db` (миграции накатывает команда webServer), поэтому live-сценарии
+идут без внешних сервисов. Сценарий обрыва (`live-reconnect`) запускается с `E2E_DEMO_PID=<pid веб-процесса>`:
+он убивает процесс по этому PID, поэтому без переменной пропускается. CI (`.github/workflows/ci.yml`)
+гоняет fmt, lint, typecheck, unit-тесты, сборку и сценарии Playwright.
+
+## Postgres (фундамент)
+
+Рантайм работает на SQLite. Postgres подготовлен, чтобы переход был заменой нескольких модулей, а не переписыванием:
+
+- `server/db/postgres/schema.ts` и `server/db/postgres/migrations/` — схема и миграции (`pnpm db:generate:postgres`
+  сообщает, если схема разошлась с миграциями).
+- `server/db/postgres/client.ts` — пул `pg` (`openPostgres`).
+- `server/db/postgres/live.ts` — `notifySwapsWritten` (`pg_notify` внутри транзакции) и `startSwapListener`
+  (один `LISTEN` на процесс с переподключением).
+- Тест `tests/db/schema-parity.test.ts` проверяет, что схема SQLite и Postgres описывают одни таблицы и колонки.
+- Проверено вручную: миграции Postgres накатываются на чистую схему, `NOTIFY` доставляет payload.
+
+Чтобы включить Postgres: переключить `server/db/client.ts` и `server/db/migrate.ts` на `server/db/postgres/*`,
+заменить опрос в `server/utils/live/swap-watcher.ts` на `startSwapListener`, в воркере вызывать
+`notifySwapsWritten` при записи свопов, а `schema.ts` в `drizzle.config.ts` заменить на postgres-схему.
+Суммы в SQLite лежат как `text`, в Postgres как `numeric`: существующие данные при переезде переливаются с приведением типов,
+сама схема для переезда уже готова.
 
 ## Как считается PnL
 
@@ -102,6 +126,10 @@ pnpm dev               # http://localhost:3013, в этом режиме кар�
 - Кэш Nitro, лимит запросов и кэш графа (60 с) живут в памяти процесса. Для нескольких экземпляров нужно
   общее хранилище (Redis), иначе лимиты и кэш расходятся по процессам.
 - Live trades не догоняет пропущенное при обрыве: после переподключения в ленте нет свопов, пришедших во время разрыва.
+- Live обновляется опросом SQLite: задержка до 500 мс. Файл базы живёт на одном хосте, web и worker должны видеть
+  один и тот же путь (в Docker это общий volume). Для нескольких хостов нужен Postgres.
+- Суммы в SQLite хранятся строками, сортировка по ним идёт через `cast(... as real)`: порядок точный до 2^53,
+  а точные суммы всегда считаются в bigint.
 - Теги кластеров в графе («похоже на связанный кошелёк», «веерные переводы») — эвристика, не доказательство
   одного владельца.
 - За прокси лимит считает IP из `X-Forwarded-For`; прокси должен его перезаписывать, иначе клиент подменит адрес.
@@ -109,7 +137,7 @@ pnpm dev               # http://localhost:3013, в этом режиме кар�
 ## EVM (план)
 
 Тот же слой: отдельный индексатор логов (Transfer и обмены популярных DEX), сделки в той же схеме с полем сети,
-тот же `NOTIFY`-канал и тот же стрим. Пока не реализовано.
+тот же источник сигналов (опрос SQLite или `NOTIFY` Postgres) и тот же стрим. Пока не реализовано.
 
 ## Структура
 

@@ -1,19 +1,32 @@
+import { sql, type SQL } from 'drizzle-orm'
 import pg from 'pg'
-import { publishToken, SWAPS_CHANNEL } from './hub'
+import { publishToken } from '../../utils/live/hub'
 
-export type SwapListenerStatus = 'connecting' | 'listening' | 'reconnecting'
+/**
+ * Фундамент Postgres: сейчас не подключён к рантайму (активна SQLite, см. server/utils/live/swap-watcher.ts).
+ * Чтобы включить: NUXT_DATABASE_URL=postgres://…, рантайм переключается на server/db/postgres/client.ts,
+ * тогда worker вызывает notifySwapsWritten внутри транзакции, web поднимает startSwapListener.
+ */
+export const SWAPS_CHANNEL = 'new_swaps'
+
+export type PostgresListenerStatus = 'connecting' | 'listening' | 'reconnecting'
 
 const RECONNECT_MIN_MS = 1_000
 const RECONNECT_MAX_MS = 30_000
 
-let status: SwapListenerStatus = 'connecting'
+let status: PostgresListenerStatus = 'connecting'
 
-export const getSwapListenerStatus = (): SwapListenerStatus => status
+export const getPostgresListenerStatus = (): PostgresListenerStatus => status
+
+/** `pg_notify` уходит при коммите транзакции, поэтому подписчики читают уже записанные строки. */
+export const notifySwapsWritten = (
+	tx: { execute: (query: SQL) => Promise<unknown> },
+	token: string,
+) => tx.execute(sql`select pg_notify(${SWAPS_CHANNEL}, ${token})`)
 
 /**
  * Одно выделенное соединение на процесс (не из пула: LISTEN живёт, пока соединение открыто).
- * При обрыве переподключается с экспоненциальной задержкой; пока соединения нет, стримы живут,
- * но новые свопы приходят только после восстановления.
+ * При обрыве переподключается с экспоненциальной задержкой.
  */
 export const startSwapListener = (databaseUrl: string): void => {
 	let attempt = 0

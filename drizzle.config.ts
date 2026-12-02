@@ -1,10 +1,10 @@
 import { defineConfig } from 'drizzle-kit'
 
 export default defineConfig({
-	dialect: 'postgresql',
+	dialect: 'sqlite',
 	schema: './server/db/schema.ts',
-	out: './server/db/migrations',
+	out: './server/db/migrations/sqlite',
 	dbCredentials: {
-		url: process.env.NUXT_DATABASE_URL ?? '',
+		url: process.env.NUXT_DATABASE_URL || 'file:./data/tokenscope.db',
 	},
 })

@@ -1,28 +1,21 @@
-import {
-	bigint,
-	index,
-	integer,
-	numeric,
-	pgTable,
-	primaryKey,
-	text,
-	timestamp,
-} from 'drizzle-orm/pg-core'
+import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
-// Суммы токена хранятся в минимальных единицах (raw), лампорты в SOL не переводятся.
-// Деньги и суммы — numeric: float здесь теряет точность на больших значениях.
+// Суммы — text: у SQLite колонка NUMERIC превращает большие числа во float и теряет точность.
+// Сортировка по этим колонкам идёт через numericSortKey (server/db/sort.ts), суммы считаются в bigint.
+// Время — миллисекунды в integer, Drizzle отдаёт его как Date, как и раньше на Postgres.
+// Схема Postgres лежит в server/db/postgres/schema.ts и должна совпадать по таблицам и колонкам (tests/db).
 
-export const swaps = pgTable(
+export const swaps = sqliteTable(
 	'swaps',
 	{
 		signature: text('signature').primaryKey(),
 		token: text('token').notNull(),
 		wallet: text('wallet').notNull(),
 		side: text('side', { enum: ['buy', 'sell'] }).notNull(),
-		amountToken: numeric('amount_token').notNull(),
-		amountLamports: numeric('amount_lamports').notNull(),
-		slot: bigint('slot', { mode: 'number' }).notNull(),
-		ts: timestamp('ts', { withTimezone: true }).notNull(),
+		amountToken: text('amount_token').notNull(),
+		amountLamports: text('amount_lamports').notNull(),
+		slot: integer('slot').notNull(),
+		ts: integer('ts', { mode: 'timestamp_ms' }).notNull(),
 	},
 	(table) => [
 		index('swaps_token_ts').on(table.token, table.ts),
@@ -30,7 +23,7 @@ export const swaps = pgTable(
 	],
 )
 
-export const transfers = pgTable(
+export const transfers = sqliteTable(
 	'transfers',
 	{
 		signature: text('signature').notNull(),
@@ -38,9 +31,9 @@ export const transfers = pgTable(
 		token: text('token').notNull(),
 		fromWallet: text('from_wallet').notNull(),
 		toWallet: text('to_wallet').notNull(),
-		amountToken: numeric('amount_token').notNull(),
-		slot: bigint('slot', { mode: 'number' }).notNull(),
-		ts: timestamp('ts', { withTimezone: true }).notNull(),
+		amountToken: text('amount_token').notNull(),
+		slot: integer('slot').notNull(),
+		ts: integer('ts', { mode: 'timestamp_ms' }).notNull(),
 	},
 	(table) => [
 		primaryKey({ columns: [table.signature, table.ordinal] }),
@@ -50,19 +43,21 @@ export const transfers = pgTable(
 	],
 )
 
-export const traderPositions = pgTable(
+export const traderPositions = sqliteTable(
 	'trader_positions',
 	{
 		token: text('token').notNull(),
 		wallet: text('wallet').notNull(),
-		balanceToken: numeric('balance_token').notNull(),
-		costBasisLamports: numeric('cost_basis_lamports').notNull(),
-		realizedLamports: numeric('realized_lamports').notNull(),
-		unrealizedLamports: numeric('unrealized_lamports').notNull(),
-		volumeLamports: numeric('volume_lamports').notNull(),
+		balanceToken: text('balance_token').notNull(),
+		costBasisLamports: text('cost_basis_lamports').notNull(),
+		realizedLamports: text('realized_lamports').notNull(),
+		unrealizedLamports: text('unrealized_lamports').notNull(),
+		volumeLamports: text('volume_lamports').notNull(),
 		tradeCount: integer('trade_count').notNull(),
-		lastTs: timestamp('last_ts', { withTimezone: true }).notNull(),
-		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+		lastTs: integer('last_ts', { mode: 'timestamp_ms' }).notNull(),
+		updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+			.notNull()
+			.$defaultFn(() => new Date()),
 	},
 	(table) => [
 		primaryKey({ columns: [table.token, table.wallet] }),
@@ -70,17 +65,17 @@ export const traderPositions = pgTable(
 	],
 )
 
-export const pnlPoints = pgTable(
+export const pnlPoints = sqliteTable(
 	'pnl_points',
 	{
 		token: text('token').notNull(),
 		wallet: text('wallet').notNull(),
 		signature: text('signature').notNull(),
-		slot: bigint('slot', { mode: 'number' }).notNull(),
-		ts: timestamp('ts', { withTimezone: true }).notNull(),
-		balanceToken: numeric('balance_token').notNull(),
-		realizedLamports: numeric('realized_lamports').notNull(),
-		unrealizedLamports: numeric('unrealized_lamports').notNull(),
+		slot: integer('slot').notNull(),
+		ts: integer('ts', { mode: 'timestamp_ms' }).notNull(),
+		balanceToken: text('balance_token').notNull(),
+		realizedLamports: text('realized_lamports').notNull(),
+		unrealizedLamports: text('unrealized_lamports').notNull(),
 	},
 	(table) => [
 		primaryKey({ columns: [table.token, table.wallet, table.signature] }),
@@ -88,18 +83,24 @@ export const pnlPoints = pgTable(
 	],
 )
 
-export const indexerCursor = pgTable('indexer_cursor', {
+export const indexerCursor = sqliteTable('indexer_cursor', {
 	token: text('token').primaryKey(),
 	lastSignature: text('last_signature'),
-	lastSlot: bigint('last_slot', { mode: 'number' }),
-	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+	lastSlot: integer('last_slot'),
+	updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+		.notNull()
+		.$defaultFn(() => new Date()),
 })
 
-export const watchedTokens = pgTable('watched_tokens', {
+export const watchedTokens = sqliteTable('watched_tokens', {
 	address: text('address').primaryKey(),
-	firstViewedAt: timestamp('first_viewed_at', { withTimezone: true }).notNull().defaultNow(),
-	lastViewedAt: timestamp('last_viewed_at', { withTimezone: true }).notNull().defaultNow(),
-	mintedAt: timestamp('minted_at', { withTimezone: true }),
+	firstViewedAt: integer('first_viewed_at', { mode: 'timestamp_ms' })
+		.notNull()
+		.$defaultFn(() => new Date()),
+	lastViewedAt: integer('last_viewed_at', { mode: 'timestamp_ms' })
+		.notNull()
+		.$defaultFn(() => new Date()),
+	mintedAt: integer('minted_at', { mode: 'timestamp_ms' }),
 	name: text('name'),
 	symbol: text('symbol'),
 })
