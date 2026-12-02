@@ -11,6 +11,7 @@
 		"typecheck": "nuxi typecheck",
 		"lint": "eslint .",
 		"lint:fix": "eslint . --fix",
+		"test": "vitest run",
 		"fmt": "oxfmt .",
 		"fmt:check": "oxfmt --check .",
 		"db:generate": "drizzle-kit generate",
@@ -35,6 +36,7 @@
 		"eslint": "^10.15.0",
 		"oxfmt": "^0.80.0",
 		"typescript": "7.0.2",
+		"vitest": "^5.1.2",
 		"vue-tsc": "^3.3.14"
 	}
 }

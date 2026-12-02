@@ -40,12 +40,18 @@ const readCurve = (data: ReadonlyUint8Array): RawTokenCurve | null => {
 	}
 }
 
-const loadTokenCurveRaw = async (mint: Address): Promise<RawTokenCurve | null> => {
-	const rpc = useSolanaRpc()
+/** PDA кривой pump.fun для минта: через неё идут покупки и продажи до миграции. */
+export const deriveBondingCurve = async (mint: Address): Promise<Address> => {
 	const [pda] = await getProgramDerivedAddress({
 		programAddress: PUMP_PROGRAM,
 		seeds: ['bonding-curve', getAddressEncoder().encode(mint)],
 	})
+	return pda
+}
+
+const loadTokenCurveRaw = async (mint: Address): Promise<RawTokenCurve | null> => {
+	const rpc = useSolanaRpc()
+	const pda = await deriveBondingCurve(mint)
 	const account = await withRetry(() => fetchEncodedAccount(rpc, pda))
 	if (!account.exists || account.programAddress !== PUMP_PROGRAM) return null
 
