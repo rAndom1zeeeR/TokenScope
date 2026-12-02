@@ -1,3 +1,5 @@
+import { runTask } from 'nitropack/runtime'
+
 export default defineTask({
 	meta: {
 		name: 'indexer:sync',
@@ -12,7 +14,11 @@ export default defineTask({
 		const results = []
 		for (const mint of mints) {
 			try {
-				results.push(await syncToken(mint))
+				const result = await syncToken(mint)
+				if (result.wallets.length > 0) {
+					await runTask('pnl:recompute', { payload: { token: mint, wallets: result.wallets } })
+				}
+				results.push(result)
 			} catch (error) {
 				console.error(`indexer:sync ${mint} failed`, error)
 				results.push({ token: mint, error: error instanceof Error ? error.message : String(error) })
