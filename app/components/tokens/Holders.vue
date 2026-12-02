@@ -60,7 +60,7 @@ const columns: TableColumn<HolderRow>[] = [
 		>
 			<template #owner-cell="{ row }">
 				<NuxtLink :to="`/wallets/${row.original.owner}`" class="hover:text-primary">
-					{{ formatShortAddress(row.original.owner) }}
+					{{ shortAddress(row.original.owner) }}
 				</NuxtLink>
 			</template>
 		</UTable>

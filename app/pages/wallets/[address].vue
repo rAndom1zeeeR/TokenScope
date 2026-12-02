@@ -10,7 +10,7 @@ const address = computed(() => String(route.params.address))
 const basePath = computed(() => `/wallets/${address.value}`)
 
 useSeoMeta({
-	title: () => `Wallet ${formatShortAddress(address.value)}`,
+	title: () => `Wallet ${shortAddress(address.value)}`,
 })
 
 const tabs = computed(() => [

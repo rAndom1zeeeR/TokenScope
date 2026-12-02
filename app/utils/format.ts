@@ -65,9 +65,39 @@ export const formatShare = (amount: string, supply: string): string => {
 	return `${(Number(hundredths) / 100).toFixed(2)}%`
 }
 
-/** `So11…1112`: адрес для таблиц и подписей */
-export const formatShortAddress = (value: string): string =>
-	value.length > 10 ? `${value.slice(0, 4)}…${value.slice(-4)}` : value
-
 /** Роялти в базисных пунктах: `500` → `5%` */
 export const formatBasisPoints = (bps: number): string => `${Number((bps / 100).toFixed(2))}%`
+
+const LAMPORTS_PER_SOL = 1_000_000_000n
+
+/** Лампорты строкой в SOL: `1.2345 SOL`. Без float; дробь обрезается до 4 знаков, не округляется. */
+export const formatLamports = (lamports: string): string => {
+	const value = BigInt(lamports)
+	const absolute = value < 0n ? -value : value
+	const whole = absolute / LAMPORTS_PER_SOL
+	const fraction = (absolute % LAMPORTS_PER_SOL)
+		.toString()
+		.padStart(9, '0')
+		.slice(0, 4)
+		.replace(/0+$/, '')
+	const sign = value < 0n ? '-' : ''
+	return `${sign}${integer.format(whole)}${fraction ? `.${fraction}` : ''} SOL`
+}
+
+/** PnL со знаком: `+0.5 SOL`, `-0.4 SOL`, `0 SOL` */
+export const formatSignedLamports = (lamports: string): string => {
+	const value = BigInt(lamports)
+	if (value === 0n) return '0 SOL'
+	return value > 0n ? `+${formatLamports(lamports)}` : formatLamports(lamports)
+}
+
+/** Сумма токена из raw-строки; без децималов показываем сырое значение, а не выдумываем его. */
+export const formatRawTokenAmount = (raw: string, decimals: number | null): string =>
+	decimals == null ? raw : formatTokenAmount(raw, decimals)
+
+/**
+ * Дата и время в UTC из ISO: `2026-12-02 08:16 UTC`.
+ * Относительное время («2 ч назад») не берём: оно расходится между SSR и клиентом.
+ */
+export const formatDateTime = (iso: string): string =>
+	`${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`

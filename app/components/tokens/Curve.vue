@@ -28,7 +28,7 @@ defineProps<Props>()
 		</dl>
 		<p v-if="curve.creator" class="text-xs text-dimmed">
 			Creator
-			<span class="font-mono">{{ formatShortAddress(curve.creator) }}</span>
+			<span class="font-mono">{{ shortAddress(curve.creator) }}</span>
 		</p>
 	</TokensCard>
 </template>
