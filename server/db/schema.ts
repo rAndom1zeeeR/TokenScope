@@ -100,4 +100,6 @@ export const watchedTokens = pgTable('watched_tokens', {
 	firstViewedAt: timestamp('first_viewed_at', { withTimezone: true }).notNull().defaultNow(),
 	lastViewedAt: timestamp('last_viewed_at', { withTimezone: true }).notNull().defaultNow(),
 	mintedAt: timestamp('minted_at', { withTimezone: true }),
+	name: text('name'),
+	symbol: text('symbol'),
 })

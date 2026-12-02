@@ -1,3 +1,4 @@
+import { shortAddress } from '#shared/utils/address'
 import {
 	addDecoderSizePrefix,
 	address,
@@ -126,8 +127,6 @@ interface JupiterPrice {
 
 // Старые Metaplex-метаданные дополнены \0 до фиксированной длины, а trim() их не убирает
 const cleanString = (value: string) => value.replace(/\0/g, '').trim()
-
-const shortAddress = (value: string) => `${value.slice(0, 4)}…${value.slice(-4)}`
 
 const findMetadataPda = async (mint: Address) => {
 	const enc = getAddressEncoder()
@@ -339,6 +338,15 @@ const getTokenMeta = defineCachedFunction(loadTokenMeta, {
 	getKey: (mint: Address) => mint,
 })
 
+/** Децималы токена из кэшируемой меты. Не минт или сбой RPC — `null`: сумма тогда покажется сырой. */
+export const getTokenDecimals = async (mint: string): Promise<number | null> => {
+	try {
+		return (await getTokenMeta(address(mint))).decimals
+	} catch {
+		return null
+	}
+}
+
 const loadTokenPrice = async (mint: Address): Promise<JupiterPrice | null> => {
 	const key = useRuntimeConfig().jupiterApiKey
 	try {
@@ -358,7 +366,7 @@ const loadTokenPrice = async (mint: Address): Promise<JupiterPrice | null> => {
 }
 
 // Цена меняется часто — короткий кэш, чтобы не упереться в лимиты Jupiter.
-const getTokenPrice = defineCachedFunction(loadTokenPrice, {
+export const getTokenPrice = defineCachedFunction(loadTokenPrice, {
 	name: 'price',
 	group: 'tokens',
 	maxAge: 30,
