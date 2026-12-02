@@ -27,7 +27,8 @@ export default defineNuxtConfig({
 		indexerTokens: '',
 		// Адреса пулов и бирж через запятую: их нет в графе связей
 		graphExcludedWallets: '',
-		databaseUrl: '',
+		// SQLite-файл. Пустая строка отключает базу: карточка токена работает, история и live — нет
+		databaseUrl: 'file:./data/tokenscope.db',
 		jupiterApiKey: '',
 	},
 	nitro: {

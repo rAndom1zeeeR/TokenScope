@@ -1,5 +1,5 @@
 import { address as toAddress, type Address } from '@solana/kit'
-import { eq, sql } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { useDb } from '../../db/client'
 import {
 	indexerCursor,
@@ -7,7 +7,6 @@ import {
 	transfers as transfersTable,
 	watchedTokens,
 } from '../../db/schema'
-import { SWAPS_CHANNEL } from '../live/hub'
 import { deriveBondingCurve } from '../token-curve'
 import { parseSwap, parseTransfers } from './parse'
 import {
@@ -87,8 +86,6 @@ export const syncToken = async (mint: string): Promise<TokenSyncResult> => {
 					.insert(swapsTable)
 					.values(swaps.map((swap) => toSwapRow(mint, swap)))
 					.onConflictDoNothing()
-				// NOTIFY уходит при коммите транзакции, поэтому подписчики читают уже записанные строки
-				await tx.execute(sql`select pg_notify(${SWAPS_CHANNEL}, ${mint})`)
 			}
 			await tx
 				.insert(indexerCursor)
