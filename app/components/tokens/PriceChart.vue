@@ -6,6 +6,7 @@ import {
 	type IChartApi,
 	type ISeriesApi,
 	type ISeriesMarkersPluginApi,
+	type Time,
 	type UTCTimestamp,
 } from 'lightweight-charts'
 import type { Candle, TradeMarker } from '#shared/types/chart'
@@ -23,7 +24,7 @@ const { width } = useElementWidth(container)
 // Экземпляр графика не в реактивном ref: глубокий прокси ломает внутренности библиотеки
 const chart = shallowRef<IChartApi | null>(null)
 const candleSeries = shallowRef<ISeriesApi<'Candlestick'> | null>(null)
-const markersApi = shallowRef<ISeriesMarkersPluginApi<UTCTimestamp> | null>(null)
+const markersApi = shallowRef<ISeriesMarkersPluginApi<Time> | null>(null)
 
 /** Шкала в лампортах за токен: у мем-токенов цена в SOL меньше 1e-6, и подписи шкалы теряют точность. */
 const LAMPORTS_PER_SOL = 1_000_000_000

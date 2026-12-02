@@ -1,6 +1,11 @@
-import type { SortingState } from '@tanstack/vue-table'
-
 type SortOrder = 'asc' | 'desc'
+
+export interface TableSortEntry {
+	id: string
+	desc: boolean
+}
+
+export type TableSorting = TableSortEntry[]
 
 interface RouteListDefaults {
 	sort: string
@@ -44,7 +49,7 @@ export const useRouteList = (defaults: RouteListDefaults) => {
 			: defaults.order,
 	)
 
-	const sorting = computed<SortingState>({
+	const sorting = computed<TableSorting>({
 		get: () => [{ id: sort.value, desc: order.value === 'desc' }],
 		set: (next) => {
 			const [first] = next

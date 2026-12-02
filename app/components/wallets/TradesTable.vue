@@ -55,13 +55,14 @@ const sideView = {
 		}}</template>
 
 		<template #signature-cell="{ row }">
-			<ULink
-				:to="`https://solscan.io/tx/${row.original.signature}`"
+			<a
+				:href="`https://solscan.io/tx/${row.original.signature}`"
 				target="_blank"
+				rel="noopener noreferrer"
 				class="hover:text-primary"
 			>
 				{{ shortAddress(row.original.signature) }}
-			</ULink>
+			</a>
 		</template>
 	</UTable>
 </template>

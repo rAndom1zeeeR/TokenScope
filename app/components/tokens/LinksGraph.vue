@@ -45,6 +45,8 @@ const buildGraph = (data: WalletGraph) => {
 			size: nodeSize(node.volumeLamports),
 			color: clusterColor(node.cluster),
 			label: shortAddress(node.id),
+			labelColor: '#d4d4d8',
+			labelSize: 11,
 		})
 	}
 
@@ -67,12 +69,7 @@ const buildGraph = (data: WalletGraph) => {
 const mountRenderer = (data: WalletGraph) => {
 	if (!container.value) return
 
-	const instance = new Sigma(buildGraph(data), container.value, {
-		renderEdgeLabels: false,
-		labelColor: { color: '#d4d4d8' },
-		labelSize: 11,
-		defaultEdgeType: 'line',
-	})
+	const instance = new Sigma(buildGraph(data), container.value)
 
 	instance.on('clickNode', ({ node }) => emit('select', node))
 	instance.on('doubleClickNode', ({ node }) => emit('open', node))

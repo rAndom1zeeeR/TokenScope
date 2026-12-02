@@ -1,9 +1,9 @@
-import { ColorType, type ChartOptions } from 'lightweight-charts'
+import { ColorType, type ChartOptions, type DeepPartial } from 'lightweight-charts'
 
 export const CHART_HEIGHT = 288
 
 /** Общие опции графиков: прозрачный фон под тему сайта, сетка в тон границам карточек. */
-export const chartOptions = (width: number): ChartOptions => ({
+export const chartOptions = (width: number): DeepPartial<ChartOptions> => ({
 	width,
 	height: CHART_HEIGHT,
 	layout: {

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { SortingState } from '@tanstack/vue-table'
 import type { TableColumn } from '@nuxt/ui'
 import type { TokenTrader } from '#shared/types/ledger'
+import type { TableSorting } from '../../composables/useRouteList'
 
 interface Props {
 	rows: TokenTrader[]
 	decimals: number | null
-	sorting: SortingState
+	sorting: TableSorting
 }
 
 interface TraderRow extends TokenTrader {
@@ -15,7 +15,7 @@ interface TraderRow extends TokenTrader {
 
 const props = defineProps<Props>()
 
-const emit = defineEmits<{ 'update:sorting': [sorting: SortingState] }>()
+const emit = defineEmits<{ 'update:sorting': [sorting: TableSorting] }>()
 
 const SortHeader = resolveComponent('TablesSortHeaderButton')
 
@@ -73,7 +73,7 @@ const columns: TableColumn<TraderRow>[] = [
 
 const sorting = computed({
 	get: () => props.sorting,
-	set: (next: SortingState) => emit('update:sorting', next),
+	set: (next: TableSorting) => emit('update:sorting', next),
 })
 </script>
 
