@@ -3,5 +3,8 @@ const { items } = useBreadcrumbItems()
 </script>
 
 <template>
-	<UBreadcrumb :items="items" />
+	<UBreadcrumb
+		:items="items"
+		:ui="{ list: 'flex-wrap gap-y-1', linkLabel: 'overflow-visible text-clip' }"
+	/>
 </template>

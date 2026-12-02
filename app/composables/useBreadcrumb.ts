@@ -55,29 +55,36 @@ export const useBreadcrumbItems = () => {
 	return { items }
 }
 
-export const useBreadcrumbLabel = (label: MaybeRefOrGetter<string | null | undefined>) => {
+/**
+ * Метка крошки для пути страницы. По умолчанию путь текущего маршрута; вложенная страница
+ * (вкладка) передаёт путь родителя, иначе метка уедет на дочерний сегмент.
+ */
+export const useBreadcrumbLabel = (
+	label: MaybeRefOrGetter<string | null | undefined>,
+	path?: MaybeRefOrGetter<string>,
+) => {
 	const route = useRoute()
 	const labels = useBreadcrumbLabels()
 
-	const write = (path: string, value: string | null | undefined) => {
-		if (!value || labels.value[path] === value) return
+	const write = (labelPath: string, value: string | null | undefined) => {
+		if (!value || labels.value[labelPath] === value) return
 
-		labels.value = { ...labels.value, [path]: value }
+		labels.value = { ...labels.value, [labelPath]: value }
 	}
 
 	// immediate: метка записывается сразу при установке (в т.ч. на сервере) и при каждом изменении
 	watch(
-		() => [route.path, toValue(label)] as const,
-		([path, value], _, onCleanup) => {
-			write(path, value)
+		() => [toValue(path) ?? route.path, toValue(label)] as const,
+		([labelPath, value], _, onCleanup) => {
+			write(labelPath, value)
 
 			// При уходе со страницы убираем метку, чтобы в крошках не оставалось старого символа.
 			// На сервере не чистим: состояние должно попасть в payload.
 			onCleanup(() => {
-				if (!import.meta.client || !value || labels.value[path] !== value) return
+				if (!import.meta.client || !value || labels.value[labelPath] !== value) return
 
 				labels.value = Object.fromEntries(
-					Object.entries(labels.value).filter(([key]) => key !== path),
+					Object.entries(labels.value).filter(([key]) => key !== labelPath),
 				)
 			})
 		},

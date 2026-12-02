@@ -5,6 +5,7 @@ const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 export const TOKEN_ERROR = {
 	invalidAddress: 'INVALID_ADDRESS',
 	notAMint: 'NOT_A_MINT',
+	invalidQuery: 'INVALID_QUERY',
 } as const
 
 /** Быстрая проверка формата адреса (длину в 32 байта точно проверяет сервер). */

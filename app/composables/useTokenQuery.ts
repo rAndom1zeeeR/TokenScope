@@ -9,36 +9,6 @@ export type TokenLookup =
 	| { status: 'not-found' }
 	| { status: 'not-mint' }
 
-export const getErrorStatusCode = (error: unknown): number | undefined =>
-	typeof error === 'object' && error && 'statusCode' in error ? Number(error.statusCode) : undefined
-
-/**
- * IP клиента для серверного лимита запросов. При SSR запрос к `/api` идёт внутри процесса
- * и сокета не имеет, поэтому без явного IP все посетители попали бы в одну корзину.
- * За прокси заголовок X-Forwarded-For уже есть и пробрасывается `useRequestFetch`;
- * без прокси берём адрес сокета входящего запроса.
- */
-const useClientIpHeaders = (): Record<string, string> => {
-	if (!import.meta.server) return {}
-
-	const req = useRequestEvent()?.node.req
-	if (!req || req.headers['x-forwarded-for']) return {}
-
-	const ip = req.socket?.remoteAddress
-	return ip ? { 'x-forwarded-for': ip } : {}
-}
-
-/** Код ошибки из тела ответа API: `{ data: { code } }` (в ofetch это `error.data.data.code`). */
-const getErrorCode = (error: unknown): string | undefined => {
-	if (typeof error !== 'object' || !error || !('data' in error)) return undefined
-	const body = error.data
-	if (typeof body !== 'object' || !body || !('data' in body)) return undefined
-	const details = body.data
-	return typeof details === 'object' && details && 'code' in details
-		? String(details.code)
-		: undefined
-}
-
 const tokenQueryRetry = (failureCount: number, error: unknown) =>
 	failureCount < 2 && getErrorStatusCode(error) !== 429
 

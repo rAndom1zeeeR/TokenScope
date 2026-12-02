@@ -1,77 +1,82 @@
 <script setup lang="ts">
-import { isSolanaAddress } from '#shared/utils/solana-address'
+import type { TokenTrader } from '#shared/types/ledger'
+import type { TokenCandles } from '#shared/types/chart'
 
-// Мусорный адрес — сразу 404, без запроса к серверу
-definePageMeta({
-	validate: (route) => isSolanaAddress(String(route.params.address)),
-})
+const PAGE_SIZE = 25
 
 const route = useRoute()
 const address = computed(() => String(route.params.address))
 
-// Данные берёт и кэширует TanStack Query: при возврате на страницу они показываются сразу
-// и обновляются в фоне, а запрос по смене адреса дедуплицируется.
-const { data: lookup, error, isPending, refetch, suspense } = useTokenQuery(address)
+const { data: lookup } = useTokenQuery(address)
+const decimals = computed(() =>
+	lookup.value?.status === 'ok' ? lookup.value.token.decimals : null,
+)
 
-const token = computed(() => (lookup.value?.status === 'ok' ? lookup.value.token : null))
-const isNotFound = computed(() => lookup.value?.status === 'not-found')
-// «not-mint»: адрес валиден, но это не mint (например, кошелёк)
-const isNotMint = computed(() => lookup.value?.status === 'not-mint')
-const isRateLimited = computed(() => getErrorStatusCode(error.value) === 429)
+const { page, sorting, sort, order, setPage } = useRouteList({ sort: 'volume', order: 'desc' })
 
-// SSR: дожидаемся данных до рендера. Для поисковиков «не найдено» должно быть настоящим 404.
-const event = useRequestEvent()
-onServerPrefetch(async () => {
-	await suspense()
-	if (event && (isNotFound.value || isNotMint.value)) setResponseStatus(event, 404)
-})
+const { data, error, isPending, isError, refetch } = usePageQuery<TokenTrader>(
+	'token-traders',
+	() => `/api/tokens/${address.value}/traders`,
+	() => ({ page: page.value, limit: PAGE_SIZE, sort: sort.value, order: order.value }),
+)
 
-useBreadcrumbLabel(() => token.value?.symbol)
+const isEmpty = computed(() => !isPending.value && !isError.value && !data.value?.total)
 
-useSeoMeta({
-	title: () => {
-		if (token.value) return token.value.symbol
-		return isNotFound.value || isNotMint.value ? 'Token not found' : 'Token'
-	},
-	description: () =>
-		token.value
-			? `${token.value.name} (${token.value.symbol}) price and trader analytics on TokenScope.`
-			: 'Token price and trader analytics on TokenScope.',
-	robots: () => (isNotFound.value || isNotMint.value ? 'noindex' : undefined),
-})
+const {
+	data: candles,
+	error: candlesError,
+	isPending: isCandlesPending,
+	isError: isCandlesError,
+	refetch: refetchCandles,
+} = useApiQuery<TokenCandles>('token-candles', () => `/api/tokens/${address.value}/candles`)
 </script>
 
 <template>
-	<TokensHeaderSkeleton v-if="isPending" />
+	<div class="flex flex-col gap-8">
+		<section class="flex flex-col gap-3">
+			<h2 class="font-semibold">
+				Price <span class="text-xs font-normal text-muted">lamports per token</span>
+			</h2>
+			<DataState
+				:is-pending="isCandlesPending"
+				:is-error="isCandlesError"
+				:is-empty="!candles?.candles.length"
+				:error-message="describeApiError(candlesError)"
+				empty-title="No price history yet"
+				empty-description="Candles are built from this token's indexed bonding-curve trades."
+				@retry="refetchCandles()"
+			>
+				<ClientOnly>
+					<TokensPriceChart :candles="candles?.candles ?? []" :markers="candles?.markers ?? []" />
+					<template #fallback>
+						<USkeleton class="h-72 rounded-xl" />
+					</template>
+				</ClientOnly>
+			</DataState>
+		</section>
 
-	<section v-else-if="isNotFound" class="py-8">
-		<h1 class="text-xl font-semibold">Token not found</h1>
-		<p class="mt-1 text-sm text-muted">
-			We couldn't find a token with this address. Check that it is a valid mint address.
-		</p>
-	</section>
+		<TokensLiveTrades :address="address" :decimals="decimals" />
 
-	<section v-else-if="isNotMint" class="py-8">
-		<h1 class="text-xl font-semibold">This is not a token address</h1>
-		<p class="mt-1 text-sm text-muted">
-			The address exists, but it is not a token mint. It may be a wallet.
-		</p>
-		<UButton class="mt-4" color="neutral" variant="outline" :to="`/wallets/${address}`">
-			Open as wallet
-		</UButton>
-	</section>
-
-	<section v-else-if="isRateLimited" class="py-8">
-		<h1 class="text-xl font-semibold">Too many requests</h1>
-		<p class="mt-1 text-sm text-muted">Please wait a moment and try again.</p>
-		<UButton class="mt-4" color="neutral" variant="outline" @click="() => refetch()">Retry</UButton>
-	</section>
-
-	<section v-else-if="error || !token" class="py-8">
-		<h1 class="text-xl font-semibold">Something went wrong</h1>
-		<p class="mt-1 text-sm text-muted">Failed to load the token. Please try again.</p>
-		<UButton class="mt-4" color="neutral" variant="outline" @click="() => refetch()">Retry</UButton>
-	</section>
-
-	<TokensHeader v-else :token="token" />
+		<DataState
+			:is-pending="isPending"
+			:is-error="isError"
+			:is-empty="isEmpty"
+			:error-message="describeApiError(error)"
+			empty-title="No traders yet"
+			empty-description="Traders appear once the indexer has processed this token's bonding-curve trades."
+			@retry="refetch()"
+		>
+			<TokensTradersTable
+				v-model:sorting="sorting"
+				:rows="data?.items ?? []"
+				:decimals="decimals"
+			/>
+			<ListPagination
+				:page="page"
+				:limit="PAGE_SIZE"
+				:total="data?.total ?? 0"
+				@update:page="setPage"
+			/>
+		</DataState>
+	</div>
 </template>

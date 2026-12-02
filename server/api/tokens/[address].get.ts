@@ -23,5 +23,11 @@ export default defineEventHandler(async (event) => {
 		})
 	}
 
-	return await getToken(mint)
+	const token = await getToken(mint)
+
+	recordWatchedToken(mint, { name: token.name, symbol: token.symbol }).catch((error: unknown) => {
+		console.warn('watched_tokens write failed', error)
+	})
+
+	return token
 })
