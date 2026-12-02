@@ -40,7 +40,7 @@ export interface TraderPosition {
 	lastTs: Date
 }
 
-export interface PnlPoint {
+export interface PositionPnlPoint {
 	wallet: string
 	signature: string
 	slot: number
@@ -52,7 +52,7 @@ export interface PnlPoint {
 
 export interface PositionsResult {
 	positions: TraderPosition[]
-	points: PnlPoint[]
+	points: PositionPnlPoint[]
 }
 
 type EventKind = 'buy' | 'sell' | 'in' | 'out'
@@ -202,7 +202,7 @@ export const computePositions = (
 ): PositionsResult => {
 	const events = toEvents(swaps, transfers)
 	const ledgers = new Map<string, Ledger>()
-	const points: PnlPoint[] = []
+	const points: PositionPnlPoint[] = []
 
 	for (const event of events) {
 		let ledger = ledgers.get(event.wallet)
