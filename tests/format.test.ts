@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+	formatChange,
 	formatDateTime,
 	formatLamports,
 	formatRawTokenAmount,
 	formatSignedLamports,
+	formatUsd,
 } from '../app/utils/format'
 import { shortAddress } from '../shared/utils/address'
 
@@ -45,5 +47,32 @@ describe('shortAddress', () => {
 	it('сокращает длинный адрес и не трогает короткий', () => {
 		expect(shortAddress('EAcz3oM76oggzNvVRrqhFX1XVGjQYZ2jwEdugrvapaJf')).toBe('EAcz…paJf')
 		expect(shortAddress('abc')).toBe('abc')
+	})
+})
+
+describe('formatUsd', () => {
+	it('оставляет три значащие цифры', () => {
+		expect(formatUsd(1.8432)).toBe('$1.84')
+		expect(formatUsd(1234.5)).toBe('$1,230')
+	})
+
+	it('возвращает прочерк для отсутствующего значения', () => {
+		expect(formatUsd(null)).toBe('—')
+		expect(formatUsd(undefined)).toBe('—')
+	})
+})
+
+describe('formatChange', () => {
+	it('добавляет стрелку и знак для роста и падения', () => {
+		expect(formatChange(12.345)).toBe('▲ +12.3%')
+		expect(formatChange(-3.04)).toBe('▼ -3.0%')
+	})
+
+	it('считает ноль ростом', () => {
+		expect(formatChange(0)).toBe('▲ +0.0%')
+	})
+
+	it('возвращает прочерк для отсутствующего значения', () => {
+		expect(formatChange(null)).toBe('—')
 	})
 })
