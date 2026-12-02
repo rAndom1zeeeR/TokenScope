@@ -1,22 +1,23 @@
 import { expect, test, type Page } from '@playwright/test'
-import pg from 'pg'
 import { shortAddress } from '../../shared/utils/address'
-import { HOLDER_WALLET, insertSwap, openTokenPage, SIGNATURE_PREFIX, USDC } from './fixtures'
-
-// Нужна настоящая база: NOTIFY и LISTEN проверяются вживую. Без E2E_DATABASE_URL тест пропускается.
-const DATABASE_URL = process.env.E2E_DATABASE_URL
+import {
+	deleteTestSwaps,
+	HOLDER_WALLET,
+	insertSwap,
+	openTestDatabase,
+	openTokenPage,
+	SIGNATURE_PREFIX,
+	USDC,
+} from './fixtures'
 
 test.describe('live trades', () => {
-	test.skip(!DATABASE_URL, 'нужен E2E_DATABASE_URL')
-
 	test('новый своп виден во всех вкладках, пауза держит ленту, закрытие вкладки снимает поток', async ({
 		browser,
 	}) => {
 		const context = await browser.newContext({ recordVideo: { dir: 'test-results/live-video' } })
 		const tabA = await context.newPage()
 		const tabB = await context.newPage()
-		const client = new pg.Client({ connectionString: DATABASE_URL })
-		await client.connect()
+		const client = await openTestDatabase()
 
 		try {
 			await openTokenPage(tabA)
@@ -54,8 +55,8 @@ test.describe('live trades', () => {
 					streams: 1,
 				})
 		} finally {
-			await client.query('delete from swaps where signature like $1', [`${SIGNATURE_PREFIX}%`])
-			await client.end()
+			await deleteTestSwaps(client)
+			client.close()
 			await context.close()
 		}
 	})

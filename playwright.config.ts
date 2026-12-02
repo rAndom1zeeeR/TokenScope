@@ -1,6 +1,12 @@
+import { resolve } from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
 
 const PORT = 3100
+
+// Файл базы на прогон: команда webServer накатывает миграции, тесты пишут свопы в тот же файл.
+// Не в test-results: Playwright очищает эту папку перед прогоном и стёр бы базу у живого сервера.
+const DATABASE_URL = process.env.E2E_DATABASE_URL ?? `file:${resolve('data/e2e.db')}`
+process.env.E2E_DATABASE_URL = DATABASE_URL
 
 export default defineConfig({
 	testDir: 'tests/e2e',
@@ -12,7 +18,7 @@ export default defineConfig({
 	},
 	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 	webServer: {
-		command: 'node .output/server/index.mjs',
+		command: 'node scripts/db-migrate.mjs && node .output/server/index.mjs',
 		url: `http://127.0.0.1:${PORT}/`,
 		reuseExistingServer: !process.env.CI,
 		env: {
@@ -21,8 +27,7 @@ export default defineConfig({
 			NUXT_ROLE: 'web',
 			// Закрытый порт: если что-то пойдёт в сеть на сервере, запрос упадёт сразу, а не уйдёт в mainnet
 			NUXT_SOLANA_RPC_URL: 'http://127.0.0.1:9',
-			// Для live-сценария нужна база; без неё такой тест пропускается
-			NUXT_DATABASE_URL: process.env.E2E_DATABASE_URL ?? '',
+			NUXT_DATABASE_URL: DATABASE_URL,
 		},
 	},
 })
