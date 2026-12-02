@@ -6,13 +6,6 @@ const usd = new Intl.NumberFormat('en-US', {
 	maximumSignificantDigits: 3,
 })
 
-const compactUsd = new Intl.NumberFormat('en-US', {
-	style: 'currency',
-	currency: 'USD',
-	notation: 'compact',
-	maximumFractionDigits: 2,
-})
-
 const integer = new Intl.NumberFormat('en-US')
 
 const sol = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 })
@@ -21,9 +14,24 @@ const sol = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 })
 export const formatUsd = (value: number | null | undefined): string =>
 	value == null ? EMPTY : usd.format(value)
 
+// Собственная таблица вместо Intl `notation: 'compact'`: Node на сервере и Chrome в браузере
+// выводят разное число знаков, и это ломает гидрацию.
+const COMPACT_USD_UNITS = [
+	{ threshold: 1e9, suffix: 'B' },
+	{ threshold: 1e6, suffix: 'M' },
+	{ threshold: 1e3, suffix: 'K' },
+]
+
 /** Крупная сумма в долларах: `$19.5M`; `—`, если данных нет */
-export const formatCompactUsd = (value: number | null | undefined): string =>
-	value == null ? EMPTY : compactUsd.format(value)
+export const formatCompactUsd = (value: number | null | undefined): string => {
+	if (value == null) return EMPTY
+
+	const unit = COMPACT_USD_UNITS.find(({ threshold }) => value >= threshold)
+	if (!unit) return usd.format(value)
+
+	const scaled = (value / unit.threshold).toFixed(2).replace(/\.?0+$/, '')
+	return `$${scaled}${unit.suffix}`
+}
 
 /** Изменение за период со стрелкой: `▲ +12.3%` / `▼ -4.5%`; `—`, если данных нет */
 export const formatChange = (value: number | null | undefined): string => {
