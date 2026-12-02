@@ -1,23 +1,26 @@
 import { spawn } from 'node:child_process'
 import { expect, test } from '@playwright/test'
-import pg from 'pg'
-import { insertSwap, openTokenPage, SIGNATURE_PREFIX } from './fixtures'
+import {
+	deleteTestSwaps,
+	insertSwap,
+	openTestDatabase,
+	openTokenPage,
+	SIGNATURE_PREFIX,
+} from './fixtures'
 
-// Ручной сценарий: убивает web-процесс по PID и поднимает новый. Запускается только с
-// E2E_DATABASE_URL и E2E_DEMO_PID, чтобы не трогать процессы в обычном прогоне.
-const DATABASE_URL = process.env.E2E_DATABASE_URL
+// Ручной сценарий: убивает web-процесс по PID и поднимает новый. Запускается только с E2E_DEMO_PID,
+// чтобы не трогать процессы в обычном прогоне.
 const DEMO_PID = process.env.E2E_DEMO_PID
 
 test.describe('live reconnect', () => {
-	test.skip(!DATABASE_URL || !DEMO_PID, 'нужны E2E_DATABASE_URL и E2E_DEMO_PID')
+	test.skip(!DEMO_PID, 'нужен E2E_DEMO_PID')
 
 	test('обрыв виден в статусе, после подъёма сервера поток возвращается', async ({ browser }) => {
 		const context = await browser.newContext({
 			recordVideo: { dir: 'test-results/reconnect-video' },
 		})
 		const page = await context.newPage()
-		const client = new pg.Client({ connectionString: DATABASE_URL })
-		await client.connect()
+		const client = await openTestDatabase()
 
 		try {
 			await openTokenPage(page)
@@ -35,7 +38,7 @@ test.describe('live reconnect', () => {
 					HOST: '127.0.0.1',
 					NUXT_ROLE: 'web',
 					NUXT_SOLANA_RPC_URL: 'http://127.0.0.1:9',
-					NUXT_DATABASE_URL: DATABASE_URL,
+					NUXT_DATABASE_URL: process.env.E2E_DATABASE_URL,
 				},
 				detached: true,
 				stdio: 'ignore',
@@ -46,8 +49,8 @@ test.describe('live reconnect', () => {
 			await insertSwap(client, `${SIGNATURE_PREFIX}reconnect-2`)
 			await expect(page.getByText('Buy', { exact: true })).toHaveCount(2)
 		} finally {
-			await client.query('delete from swaps where signature like $1', [`${SIGNATURE_PREFIX}%`])
-			await client.end()
+			await deleteTestSwaps(client)
+			client.close()
 			await context.close()
 		}
 	})

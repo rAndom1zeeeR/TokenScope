@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import type pg from 'pg'
+import { createClient, type Client } from '@libsql/client'
 
 export const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 export const HOLDER_WALLET = '7h1aZqH2698SmCiHr6Y42shW8jReE4vMfdVVdvkwpump'
@@ -55,15 +55,25 @@ export const openTokenPage = async (page: Page) => {
 	await expect(page.getByText('Live', { exact: true })).toBeVisible()
 }
 
-/** Тот же порядок, что у worker: строка и NOTIFY в одной транзакции. */
-export const insertSwap = async (client: pg.Client, signature: string) => {
-	await client.query('begin')
-	await client.query(
-		`insert into swaps (signature, token, wallet, side, amount_token, amount_lamports, slot, ts)
-		 values ($1, $2, $3, 'buy', '1500000', '250000000',
-		   (select coalesce(max(slot), 0) + 1 from swaps where token = $2), now())`,
-		[signature, USDC, HOLDER_WALLET],
-	)
-	await client.query('select pg_notify($1, $2)', ['new_swaps', USDC])
-	await client.query('commit')
+export const openTestDatabase = async (): Promise<Client> => {
+	const client = createClient({ url: process.env.E2E_DATABASE_URL ?? '' })
+	await client.executeMultiple('pragma busy_timeout = 5000;')
+	return client
+}
+
+/** Пишет свап так же, как worker: строка в `swaps`, web увидит её через опрос rowid. */
+export const insertSwap = async (client: Client, signature: string) => {
+	await client.execute({
+		sql: `insert into swaps (signature, token, wallet, side, amount_token, amount_lamports, slot, ts)
+		 values (?, ?, ?, 'buy', '1500000', '250000000',
+		   (select coalesce(max(slot), 0) + 1 from swaps where token = ?), ?)`,
+		args: [signature, USDC, HOLDER_WALLET, USDC, Date.now()],
+	})
+}
+
+export const deleteTestSwaps = async (client: Client) => {
+	await client.execute({
+		sql: 'delete from swaps where signature like ?',
+		args: [`${SIGNATURE_PREFIX}%`],
+	})
 }
