@@ -98,7 +98,8 @@ const requestJson = <T>(
 			{
 				method: 'GET',
 				lookup: safeLookup,
-				headers: { accept: 'application/json' },
+				// Arweave при `application/json` отдаёт 302 без `location`, поэтому принимаем любой тип
+				headers: { accept: '*/*' },
 				signal,
 			},
 			(response) => {

@@ -42,7 +42,12 @@ useSeoMeta({
 </script>
 
 <template>
-	<TokensHeaderSkeleton v-if="isPending" />
+	<div v-if="isPending" class="flex flex-col gap-6">
+		<TokensHeaderSkeleton />
+		<div class="grid gap-4 lg:grid-cols-2">
+			<USkeleton v-for="index in 4" :key="index" class="h-40 rounded-xl" />
+		</div>
+	</div>
 
 	<section v-else-if="isNotFound" class="py-8">
 		<h1 class="text-xl font-semibold">Token not found</h1>
@@ -73,5 +78,17 @@ useSeoMeta({
 		<UButton class="mt-4" color="neutral" variant="outline" @click="() => refetch()">Retry</UButton>
 	</section>
 
-	<TokensHeader v-else :token="token" />
+	<div v-else-if="token" class="flex flex-col gap-6">
+		<TokensHeader :token="token" />
+
+		<div class="grid gap-4 lg:grid-cols-2">
+			<TokensFacts :token="token" />
+			<TokensFlags :flags="token.flags" />
+			<TokensLinks :token="token" class="lg:col-span-2" />
+			<TokensMarket :market="token.market" />
+			<TokensCurve v-if="token.curve" :curve="token.curve" />
+		</div>
+
+		<TokensHolders :token="token" />
+	</div>
 </template>

@@ -4,18 +4,24 @@ import {
 	fetchEncodedAccounts,
 	getAddressDecoder,
 	getAddressEncoder,
+	getArrayDecoder,
+	getBooleanDecoder,
+	getOptionDecoder,
 	getProgramDerivedAddress,
 	getStructDecoder,
+	getU16Decoder,
 	getU32Decoder,
 	getU8Decoder,
 	getUtf8Decoder,
 	unwrapOption,
 	type Account,
 	type Address,
+	type ReadonlyUint8Array,
+	type EncodedAccount,
 	type MaybeEncodedAccount,
 } from '@solana/kit'
-import { decodeMint, type Mint } from '@solana-program/token-2022'
-import type { TokenResponse } from '#shared/types/token'
+import { decodeMint, ExtensionType, type Mint } from '@solana-program/token-2022'
+import type { TokenCreator, TokenFlag, TokenResponse } from '#shared/types/token'
 
 const TOKEN_METADATA_PROGRAM = address('metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s')
 
@@ -26,9 +32,31 @@ const MINT_PROGRAMS = new Set<string>([
 	'TokenzQdBNbLqP5VEhdkAMS9jvjjnWx4LfMXrnHEJEn', // Token-2022
 ])
 
-const IPFS_GATEWAY = 'https://gateway.pinata.cloud/ipfs/'
-const ARWEAVE_GATEWAY = 'https://arweave.net/'
-const MAX_IMAGE_URL_LENGTH = 2048
+const MINT_LAYOUT = {
+	mintAuthorityOffset: 0,
+	supplyOffset: 36,
+	decimalsOffset: 44,
+	isInitializedOffset: 45,
+	freezeAuthorityOffset: 46,
+	accountTypeOffset: 165,
+	minLength: 82,
+	extensionsStart: 166,
+} as const
+
+const MINT_ACCOUNT_TYPE = 1
+const TOKEN_METADATA_EXTENSION = ExtensionType.TokenMetadata
+
+// Расширения, которые меняют смысл перевода или supply. Ключи — типы TLV из библиотеки.
+const FLAG_BY_EXTENSION: Partial<Record<number, TokenFlag>> = {
+	[ExtensionType.TransferFeeConfig]: 'transfer-fee',
+	[ExtensionType.TransferHook]: 'transfer-hook',
+	[ExtensionType.PermanentDelegate]: 'permanent-delegate',
+	[ExtensionType.MintCloseAuthority]: 'closeable',
+	[ExtensionType.NonTransferable]: 'non-transferable',
+	[ExtensionType.PausableConfig]: 'pausable',
+	[ExtensionType.ScaledUiAmountConfig]: 'scaled-ui-amount',
+	[ExtensionType.InterestBearingConfig]: 'interest-bearing',
+}
 
 const borshString = () => addDecoderSizePrefix(getUtf8Decoder(), getU32Decoder())
 
@@ -41,15 +69,54 @@ const metaplexHeaderDecoder = getStructDecoder([
 	['uri', borshString()],
 ])
 
+const metaplexCreatorDecoder = getStructDecoder([
+	['address', getAddressDecoder()],
+	['verified', getBooleanDecoder()],
+	['share', getU8Decoder()],
+])
+
+// Идёт сразу за `uri`; `creators` — Option<Vec<Creator>> с однобайтовым тегом
+const metaplexRoyaltyDecoder = getStructDecoder([
+	['sellerFeeBasisPoints', getU16Decoder()],
+	[
+		'creators',
+		getOptionDecoder(getArrayDecoder(metaplexCreatorDecoder, { size: getU32Decoder() })),
+	],
+])
+
 interface OnChainMetadata {
 	name: string
 	symbol: string
 	uri: string
 }
 
+interface TokenRoyalty {
+	bps: number
+	creators: TokenCreator[]
+}
+
+interface MetaplexMetadata extends OnChainMetadata {
+	royalty: TokenRoyalty | null
+}
+
+interface MintLayout {
+	decimals: number
+	supply: string
+	mintAuthority: string | null
+	freezeAuthority: string | null
+	extensionTypes: number[]
+	metadata: OnChainMetadata | null
+}
+
+// Всё из аккаунта минта и Metaplex-метаданных; кэшируется на час.
+// Значения только JSON-совместимые: bigint здесь строка.
 interface TokenMeta extends OnChainMetadata {
 	decimals: number
 	supply: string
+	mintAuthority: string | null
+	freezeAuthority: string | null
+	flags: TokenFlag[]
+	royalty: TokenRoyalty | null
 }
 
 interface JupiterPrice {
@@ -61,31 +128,6 @@ interface JupiterPrice {
 const cleanString = (value: string) => value.replace(/\0/g, '').trim()
 
 const shortAddress = (value: string) => `${value.slice(0, 4)}…${value.slice(-4)}`
-
-const normalizeUri = (value: string) => {
-	const trimmed = value.trim()
-	if (trimmed.startsWith('ipfs://')) {
-		const path = trimmed.slice('ipfs://'.length).replace(/^ipfs\//, '')
-		return `${IPFS_GATEWAY}${path}`
-	}
-	if (trimmed.startsWith('ar://')) {
-		return `${ARWEAVE_GATEWAY}${trimmed.slice('ar://'.length)}`
-	}
-
-	return trimmed
-}
-
-// Ссылку на картинку отдаём клиенту, поэтому пропускаем только обычный https
-const toPublicImageUrl = (value: unknown) => {
-	if (typeof value !== 'string' || !value || value.length > MAX_IMAGE_URL_LENGTH) return null
-	const normalized = normalizeUri(value)
-	try {
-		const url = new URL(normalized)
-		return url.protocol === 'https:' && !url.username && !url.password ? url.href : null
-	} catch {
-		return null
-	}
-}
 
 const findMetadataPda = async (mint: Address) => {
 	const enc = getAddressEncoder()
@@ -107,32 +149,44 @@ const readToken2022Metadata = (mintAccount: Account<Mint>): OnChainMetadata | nu
 	}
 }
 
-// Запасной разбор Token-2022 mint'а, если декодер не знает какое-то расширение
-// (pump.fun и другие запускают токены с набором расширений). Читаем базовые поля
-// и TLV-расширение TokenMetadata (тип 19) вручную.
-const TOKEN_2022_ACCOUNT_TYPE_OFFSET = 165
-const TOKEN_METADATA_EXTENSION = 19
 const textDecoder = new TextDecoder()
 
-const readMintFallback = (
-	data: Uint8Array,
-): { decimals: number; supply: string; metadata: OnChainMetadata | null } | null => {
-	if (data.length < 82 || data[45] !== 1) return null // не mint или не инициализирован
-	const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
-	const result = {
-		decimals: data[44]!,
-		supply: view.getBigUint64(36, true).toString(),
-		metadata: null as OnChainMetadata | null,
-	}
-	if (data.length <= TOKEN_2022_ACCOUNT_TYPE_OFFSET + 1) return result
-	if (data[TOKEN_2022_ACCOUNT_TYPE_OFFSET] !== 1) return null // это token-account
+// COption<Pubkey>: тег u32 (1 = есть ключ), затем 32 байта
+const readCOptionAddress = (
+	data: ReadonlyUint8Array,
+	offset: number,
+	view: DataView,
+): string | null => {
+	if (view.getUint32(offset, true) !== 1) return null
+	return getAddressDecoder().decode(data.subarray(offset + 4, offset + 36))
+}
 
-	let offset = TOKEN_2022_ACCOUNT_TYPE_OFFSET + 1
+// Запасной разбор минта, если декодер не знает какое-то расширение
+// (pump.fun и другие запускают токены с набором расширений). Читаем базовые поля
+// и TLV вручную: типы расширений и метаданные TokenMetadata.
+const readMintFallback = (data: ReadonlyUint8Array): MintLayout | null => {
+	if (data.length < MINT_LAYOUT.minLength || data[MINT_LAYOUT.isInitializedOffset] !== 1)
+		return null
+	const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+	const layout: MintLayout = {
+		decimals: data[MINT_LAYOUT.decimalsOffset]!,
+		supply: view.getBigUint64(MINT_LAYOUT.supplyOffset, true).toString(),
+		mintAuthority: readCOptionAddress(data, MINT_LAYOUT.mintAuthorityOffset, view),
+		freezeAuthority: readCOptionAddress(data, MINT_LAYOUT.freezeAuthorityOffset, view),
+		extensionTypes: [],
+		metadata: null,
+	}
+	if (data.length <= MINT_LAYOUT.accountTypeOffset) return layout
+	if (data[MINT_LAYOUT.accountTypeOffset] !== MINT_ACCOUNT_TYPE) return null // это token-account
+
+	let offset = MINT_LAYOUT.extensionsStart
 	while (offset + 4 <= data.length) {
 		const type = view.getUint16(offset, true)
 		const length = view.getUint16(offset + 2, true)
 		const start = offset + 4
 		if (start + length > data.length) break
+		layout.extensionTypes.push(type)
+
 		if (type === TOKEN_METADATA_EXTENSION) {
 			let cursor = start + 64 // updateAuthority + mint
 			const readString = () => {
@@ -142,29 +196,72 @@ const readMintFallback = (
 				return cleanString(value)
 			}
 			try {
-				result.metadata = { name: readString(), symbol: readString(), uri: readString() }
+				layout.metadata = { name: readString(), symbol: readString(), uri: readString() }
 			} catch {
 				// битые данные расширения — считаем, что метаданных нет
 			}
-			break
 		}
 		offset = start + length
 	}
-	return result
+	return layout
 }
 
-const readMetaplexMetadata = (account: MaybeEncodedAccount): OnChainMetadata | null => {
+const readMintLayout = (mintEncoded: EncodedAccount, mint: Address): MintLayout => {
+	try {
+		const mintAccount = decodeMint(mintEncoded)
+		const extensions = unwrapOption(mintAccount.data.extensions) ?? []
+		return {
+			decimals: mintAccount.data.decimals,
+			supply: mintAccount.data.supply.toString(),
+			mintAuthority: unwrapOption(mintAccount.data.mintAuthority) ?? null,
+			freezeAuthority: unwrapOption(mintAccount.data.freezeAuthority) ?? null,
+			extensionTypes: extensions.map((extension) => ExtensionType[extension.__kind]),
+			metadata: readToken2022Metadata(mintAccount),
+		}
+	} catch {
+		// Аккаунт принадлежит Token-программе, но может оказаться token-account'ом
+		const fallback = readMintFallback(mintEncoded.data)
+		if (!fallback) {
+			const { data } = mintEncoded
+			console.warn(
+				`[tokens] ${mint} is not a mint: length ${data.length}, initialized ${data[MINT_LAYOUT.isInitializedOffset]}, type ${data[MINT_LAYOUT.accountTypeOffset]}`,
+			)
+			throw notAMint()
+		}
+		return fallback
+	}
+}
+
+const readMetaplexMetadata = (account: MaybeEncodedAccount): MetaplexMetadata | null => {
 	if (!account.exists || account.programAddress !== TOKEN_METADATA_PROGRAM) return null
 
 	try {
-		const decoded = metaplexHeaderDecoder.decode(account.data)
+		const [header, offset] = metaplexHeaderDecoder.read(account.data, 0)
 		return {
-			name: cleanString(decoded.name),
-			symbol: cleanString(decoded.symbol),
-			uri: cleanString(decoded.uri),
+			name: cleanString(header.name),
+			symbol: cleanString(header.symbol),
+			uri: cleanString(header.uri),
+			royalty: readMetaplexRoyalty(account.data, offset),
 		}
 	} catch {
 		// битые или нестандартные данные — считаем, что метаданных нет
+		return null
+	}
+}
+
+// Роялти нужны только для карточки: если их не разобрать, имя и символ всё равно нормальные
+const readMetaplexRoyalty = (data: ReadonlyUint8Array, offset: number): TokenRoyalty | null => {
+	try {
+		const [royalty] = metaplexRoyaltyDecoder.read(data, offset)
+		return {
+			bps: royalty.sellerFeeBasisPoints,
+			creators: (unwrapOption(royalty.creators) ?? []).map((creator) => ({
+				address: creator.address,
+				verified: creator.verified,
+				share: creator.share,
+			})),
+		}
+	} catch {
 		return null
 	}
 }
@@ -192,7 +289,10 @@ const loadTokenMeta = async (mint: Address): Promise<TokenMeta> => {
 	const isKnownProgram = MINT_PROGRAMS.has(mintEncoded.programAddress)
 	if (!isKnownProgram) {
 		const { data } = mintEncoded
-		const looksLikeMint = data.length === 82 || (data.length > 165 && data[165] === 1)
+		const looksLikeMint =
+			data.length === MINT_LAYOUT.minLength ||
+			(data.length > MINT_LAYOUT.accountTypeOffset &&
+				data[MINT_LAYOUT.accountTypeOffset] === MINT_ACCOUNT_TYPE)
 		if (!looksLikeMint) {
 			console.warn(
 				`[tokens] ${mint} is not a mint: owner ${mintEncoded.programAddress}, length ${data.length}`,
@@ -201,33 +301,11 @@ const loadTokenMeta = async (mint: Address): Promise<TokenMeta> => {
 		}
 	}
 
-	// Аккаунт принадлежит Token-программе, но может быть token-account'ом,
-	// а не mint'ом — тогда разбор не удастся.
-	let decimals: number
-	let supply: string
-	let tokenMetadata: OnChainMetadata | null
-	try {
-		const mintAccount = decodeMint(mintEncoded)
-		decimals = mintAccount.data.decimals
-		supply = mintAccount.data.supply.toString()
-		tokenMetadata = readToken2022Metadata(mintAccount)
-	} catch {
-		const fallback = readMintFallback(mintEncoded.data)
-		if (!fallback) {
-			const { data } = mintEncoded
-			console.warn(
-				`[tokens] ${mint} is not a mint: length ${data.length}, initialized ${data[45]}, type ${data[165]}`,
-			)
-			throw notAMint()
-		}
-		decimals = fallback.decimals
-		supply = fallback.supply
-		tokenMetadata = fallback.metadata
-	}
-
+	const layout = readMintLayout(mintEncoded, mint)
+	const metaplex = readMetaplexMetadata(metadataEncoded)
 	// У токена может не быть метаданных вовсе — это не ошибка, показываем по адресу
-	const metadata: OnChainMetadata = tokenMetadata ??
-		readMetaplexMetadata(metadataEncoded) ?? {
+	const metadata: OnChainMetadata = layout.metadata ??
+		metaplex ?? {
 			name: shortAddress(mint),
 			symbol: 'UNKNOWN',
 			uri: '',
@@ -237,10 +315,20 @@ const loadTokenMeta = async (mint: Address): Promise<TokenMeta> => {
 		name: metadata.name || shortAddress(mint),
 		symbol: metadata.symbol || 'UNKNOWN',
 		uri: metadata.uri,
-		decimals,
-		supply,
+		decimals: layout.decimals,
+		supply: layout.supply,
+		mintAuthority: layout.mintAuthority,
+		freezeAuthority: layout.freezeAuthority,
+		flags: toFlags(layout.extensionTypes),
+		royalty: metaplex?.royalty ?? null,
 	}
 }
+
+const toFlags = (extensionTypes: number[]): TokenFlag[] =>
+	extensionTypes.flatMap((type) => {
+		const flag = FLAG_BY_EXTENSION[type]
+		return flag ? [flag] : []
+	})
 
 // Метаданные меняются крайне редко — кэшируем надолго.
 // Ошибки (в т.ч. 404 и 400) не кэшируются.
@@ -249,25 +337,6 @@ const getTokenMeta = defineCachedFunction(loadTokenMeta, {
 	group: 'tokens',
 	maxAge: 60 * 60,
 	getKey: (mint: Address) => mint,
-})
-
-// Бросает при любой неудаче, поэтому неудачная загрузка картинки в кэш не попадает
-// и через час будет повторена.
-const loadTokenImage = async (uri: string) => {
-	if (!uri) return null
-
-	const json = await withRetry(
-		() => fetchJsonSafe<{ image?: unknown }>(normalizeUri(uri), { timeout: 8000 }),
-		{ attempts: 2 },
-	)
-	return toPublicImageUrl(json.image)
-}
-
-const getTokenImage = defineCachedFunction(loadTokenImage, {
-	name: 'image',
-	group: 'tokens',
-	maxAge: 60 * 60,
-	getKey: (uri: string) => uri,
 })
 
 const loadTokenPrice = async (mint: Address): Promise<JupiterPrice | null> => {
@@ -296,24 +365,38 @@ const getTokenPrice = defineCachedFunction(loadTokenPrice, {
 	getKey: (mint: Address) => mint,
 })
 
-const getTokenWithImage = async (mint: Address) => {
-	const meta = await getTokenMeta(mint)
-	const image = await getTokenImage(meta.uri).catch(() => null)
-	return { ...meta, image }
-}
-
-/** Всё о токене: метаданные и картинка (цепочка) идут параллельно с ценой. */
+/**
+ * Всё о токене. Метаданные идут первыми: для адреса, который не mint, это отсекает
+ * остальные запросы. Дальше независимые куски идут параллельно, и у каждого свой кэш.
+ */
 export const getToken = async (mint: Address): Promise<TokenResponse> => {
-	const [token, quote] = await Promise.all([getTokenWithImage(mint), getTokenPrice(mint)])
+	const meta = await getTokenMeta(mint)
+
+	const [document, quote, curve, market, holders] = await Promise.all([
+		getTokenDocument(meta.uri).catch(() => EMPTY_TOKEN_DOCUMENT),
+		getTokenPrice(mint),
+		getTokenCurveRaw(mint).catch(() => null),
+		getTokenMarket(mint),
+		getTopHolders(mint).catch(() => []),
+	])
 
 	return {
 		address: mint,
-		name: token.name,
-		symbol: token.symbol,
-		image: token.image,
-		decimals: token.decimals,
-		supply: token.supply,
+		name: meta.name,
+		symbol: meta.symbol,
+		image: document.image,
+		decimals: meta.decimals,
+		supply: meta.supply,
 		price: quote?.usdPrice ?? null,
 		change24h: quote?.priceChange24h ?? null,
+		mintAuthority: meta.mintAuthority,
+		freezeAuthority: meta.freezeAuthority,
+		description: document.description,
+		links: document.links,
+		royalty: meta.royalty,
+		flags: meta.flags,
+		curve: curve ? toTokenCurve(curve, meta.decimals) : null,
+		market,
+		holders,
 	}
 }
