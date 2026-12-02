@@ -1,4 +1,3 @@
-import { sql } from 'drizzle-orm'
 import { useDb } from '../db/client'
 import { watchedTokens } from '../db/schema'
 
@@ -19,6 +18,6 @@ export const recordWatchedToken = async (address: string, meta: WatchedTokenMeta
 		.values({ address, name: meta.name, symbol: meta.symbol })
 		.onConflictDoUpdate({
 			target: watchedTokens.address,
-			set: { lastViewedAt: sql`now()`, name: meta.name, symbol: meta.symbol },
+			set: { lastViewedAt: new Date(), name: meta.name, symbol: meta.symbol },
 		})
 }
